@@ -17,9 +17,11 @@ Minimal injected core for **CounterFlame 1.4.1 (build 7)**, bundle
 - `src/GWMenu.*` - floating `GW` button and dark, purple-accent UIKit panel.
   The button opens/closes the panel, can be moved/resized, and can be hidden
   (long-press) or restored (triple-tap on the small dot). The panel scale and
-  button size are configurable and persisted. On narrow portrait screens,
-  categories use horizontally scrollable tabs; wider layouts retain the
-  vertical sidebar. The panel and floating button are constrained to the
+  button size are configurable and persisted. The overlay controller supports
+  both landscape orientations declared in the original IPA. UIKit sizes its
+  window; the overlay does not request rotation or set a game aspect ratio.
+  Narrow panels use scrollable tabs; wider panels retain the vertical sidebar.
+  The panel and floating button are constrained to the
   current safe area and relaid out when bounds change.
   The current `GW` text is a placeholder, not the requested logo monogram.
 
@@ -76,16 +78,19 @@ Then re-sign and install. Expected log breadcrumbs:
 ## Verify on device
 
 1. Launch the game, confirm it reaches the lobby without crashing.
-2. Capture `[GW]` lines from syslog or `os_log`.
+2. Compare `[GW] [layout]` lines before and after the overlay appears. In
+   landscape, expect `landscape=1`, width greater than height, and matching
+   scene and overlay dimensions in points. Compare the lobby with the original
+   app on the same device. UIKit geometry does not measure Unity rendering.
 3. Check all categories, preset save/load/delete, circle size, panel scale,
    hide/restore, and touches passing through empty overlay space.
 4. Rotate the device and background/foreground the app. Check menu placement
    and confirm settings survive relaunch. Check `gw::DismissMenu()` teardown
    using a development harness; no user-facing unload control is provided.
 
-Status: portrait-layout revision `05bae08` built successfully as an arm64 dylib
+Historical baseline: revision `05bae08` built successfully as an arm64 dylib
 in [GitHub Actions run 49589987879](https://github.com/nnurkh9n/GameWare/actions/runs/49589987879).
 Foundation configuration tests and all 14 source-contract checks passed.
-Device runtime, portrait rendering, rotation, and the reported loading-screen
+Device runtime, the reported 9:16 distortion, rotation, and the loading-screen
 crash remain unverified. Host source-contract tests do not prove UI behavior;
 do not treat settings-only controls as live gameplay features.

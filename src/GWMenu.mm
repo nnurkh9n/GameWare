@@ -300,6 +300,37 @@ static NSArray<NSString*>* Opts(int n, ...) {
 }
 @end
 
+// Match the two orientations declared by CounterFlame 1.4.1. UIKit owns
+// the window geometry; the overlay must not request a scene rotation.
+@interface GWOverlayController : UIViewController
+@end
+@implementation GWOverlayController {
+    CGSize _lastSize;
+    UIInterfaceOrientation _lastOrientation;
+}
+- (UIInterfaceOrientationMask)supportedInterfaceOrientations {
+    return UIInterfaceOrientationMaskLandscape;
+}
+- (UIInterfaceOrientation)preferredInterfaceOrientationForPresentation {
+    UIInterfaceOrientation current = self.viewIfLoaded.window.windowScene.interfaceOrientation;
+    return UIInterfaceOrientationIsLandscape(current) ? current : UIInterfaceOrientationLandscapeRight;
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIWindowScene* scene = self.view.window.windowScene;
+    if (!scene) return;
+    CGSize size = self.view.bounds.size;
+    UIInterfaceOrientation orientation = scene.interfaceOrientation;
+    if (CGSizeEqualToSize(size, _lastSize) && orientation == _lastOrientation) return;
+    _lastSize = size;
+    _lastOrientation = orientation;
+    CGSize sceneSize = scene.coordinateSpace.bounds.size;
+    Log("[layout] scene=%.0fx%.0f overlay=%.0fx%.0f landscape=%d",
+        sceneSize.width, sceneSize.height, size.width, size.height,
+        (int)UIInterfaceOrientationIsLandscape(orientation));
+}
+@end
+
 @interface GWOverlayWindow : UIWindow
 @end
 @implementation GWOverlayWindow
@@ -958,19 +989,22 @@ static NSArray<NSString*>* Opts(int n, ...) {
 
 @end
 
+static CGSize PanelSize(CGRect available) {
+    CGFloat limit = available.size.width > available.size.height ? 680 : 430;
+    return CGSizeMake(MIN(available.size.width, limit), MIN(available.size.height, 600));
+}
+
 static void ApplyUiSettings() {
     UIView* root = gWindow.rootViewController.view;
     CFPanel* panel = (CFPanel*)[root viewWithTag:99];
     if (panel) {
         CGRect available = SafeBounds(root);
         if (available.size.width <= 1 || available.size.height <= 1) return;
-        BOOL wide = available.size.width > available.size.height && available.size.width >= 600;
-        CGFloat width = MIN(available.size.width, wide ? 680 : 430);
-        CGFloat height = MIN(available.size.height, 600);
-        panel.bounds = CGRectMake(0, 0, width, height);
+        CGSize size = PanelSize(available);
+        panel.bounds = CGRectMake(0, 0, size.width, size.height);
         CGFloat scale = std::isfinite(Cfg().menuScale)
             ? MAX(0.65, MIN(1.25, Cfg().menuScale)) : 1.0;
-        scale = MIN(scale, MIN(available.size.width / width, available.size.height / height));
+        scale = MIN(scale, MIN(available.size.width / size.width, available.size.height / size.height));
         panel.transform = CGAffineTransformMakeScale(scale, scale);
         panel.center = CGPointMake(CGRectGetMidX(available), CGRectGetMidY(available));
         [panel layoutIfNeeded];
@@ -1005,21 +1039,21 @@ void gw::PresentMenu() {
             gSceneObserver = nil;
         }
 
+        CGSize before = scene.coordinateSpace.bounds.size;
+        Log("[layout] before overlay scene=%.0fx%.0f landscape=%d", before.width, before.height,
+            (int)UIInterfaceOrientationIsLandscape(scene.interfaceOrientation));
         gWindow = [[GWOverlayWindow alloc] initWithWindowScene:scene];
-        gWindow.frame = scene.coordinateSpace.bounds;
         gWindow.windowLevel = UIWindowLevelAlert + 1;
         gWindow.backgroundColor = UIColor.clearColor;
-        UIViewController* vc = [[UIViewController alloc] init];
+        GWOverlayController* vc = [[GWOverlayController alloc] init];
         CFPassthroughView* root = [[CFPassthroughView alloc] initWithFrame:gWindow.bounds];
         root.backgroundColor = UIColor.clearColor;
         root.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         vc.view = root;
         gWindow.rootViewController = vc;
 
-        CGFloat w = MIN(root.bounds.size.width - 24, 430);
-        CGFloat h = MIN(root.bounds.size.height - 140, 600);
-        CFPanel* panel = [[CFPanel alloc] initWithFrame:CGRectMake(
-            (root.bounds.size.width - w) / 2, (root.bounds.size.height - h) / 2, w, h)];
+        CGSize size = PanelSize(SafeBounds(root));
+        CFPanel* panel = [[CFPanel alloc] initWithFrame:CGRectMake(0, 0, size.width, size.height)];
         panel.tag = 99;
         panel.hidden = !Cfg().showMenu;
         [root addSubview:panel];
