@@ -1,0 +1,93 @@
+"""Source-contract checks; these do not replace an iOS build or device test."""
+from pathlib import Path
+import re
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class UIContract(unittest.TestCase):
+    def test_menu_bindings_exist_and_catalog_keys_are_unique(self):
+        config = (ROOT / "src/GWConfig.hpp").read_text(encoding="utf-8")
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        fields = re.findall(r'X\((\w+),\s*"([^"]+)"', config)
+        names = [f[0] for f in fields]
+        keys = [f[1] for f in fields]
+        self.assertEqual(len(names), len(set(names)))
+        self.assertEqual(len(keys), len(set(keys)))
+        self.assertFalse(set(re.findall(r'&Config::(\w+)', menu)) - set(names))
+        self.assertIn(("radarHack", "feat.radar"), fields)
+
+    def test_overlay_settings_do_not_target_the_game_key_window(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertFalse("sharedApplication.keyWindow" in menu)
+        self.assertIn("void gw::PresentMenu()", menu)
+        self.assertIn("void gw::DismissMenu()", menu)
+
+    def test_menu_has_no_gameplay_writes_or_feature_engine(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        for forbidden in ("Features::", "InstallRedirect(", "StorePtr(", "reinterpret_cast"):
+            self.assertNotIn(forbidden, menu)
+        self.assertIn("SETTINGS ONLY", menu)
+
+    def test_persistence_has_bounded_terminated_strings(self):
+        source = (ROOT / "src/GWConfig.mm").read_text(encoding="utf-8")
+        self.assertIn("StringAt(c, i)[cap - 1] = 0", source)
+        self.assertIn("std::isfinite", source)
+
+    def test_foundation_tests_use_an_isolated_defaults_provider(self):
+        source = (ROOT / "src/GWConfig.mm").read_text(encoding="utf-8")
+        test = (ROOT / "tests/config_test.mm").read_text(encoding="utf-8")
+        workflow = (ROOT / ".github/workflows/build.yml").read_text(encoding="utf-8")
+        self.assertIn("#ifdef GW_CONFIG_TESTING", source)
+        self.assertIn("return ConfigTestDefaults();", source)
+        self.assertIn("initWithSuiteName:domain", test)
+        self.assertIn("@finally", test)
+        self.assertIn("removePersistentDomainForName:domain", test)
+        self.assertNotIn("setSearchList:", test)
+        self.assertIn("-DGW_CONFIG_TESTING", workflow)
+
+    def test_settings_bootstrap_does_not_install_hooks(self):
+        main = (ROOT / "src/GWMain.mm").read_text(encoding="utf-8")
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        self.assertFalse("InstallRegistryHooks()" in main)
+        self.assertFalse("src/GWHook.mm" in makefile)
+        self.assertFalse("src/GWRegistry.mm" in makefile)
+
+    def test_ui_state_is_applied_after_changes_and_refresh(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertGreaterEqual(menu.count("ApplyUiSettings();"), 4)
+        self.assertIn("panel.hidden = !Cfg().showMenu", menu)
+        self.assertIn("[fab applyHiddenState:Cfg().fabHidden]", menu)
+
+    def test_categories_use_a_vertical_sidebar(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertIn("rail.showsVerticalScrollIndicator = NO", menu)
+        self.assertIn('@"GameWare"', menu)
+        self.assertFalse('@"GameWare.cc"' in menu)
+
+    def test_panel_actions_do_not_retain_the_panel(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertIn("__weak CFPanel* weakSelf = self", menu)
+        self.assertFalse("^{ ResetDefaults(); [self refresh]; }" in menu)
+
+    def test_unimplemented_map_buttons_are_disabled(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertFalse("^{ /* FILL" in menu)
+        self.assertIn("b.enabled = (cb != nil)", menu)
+
+    def test_overlay_window_passes_empty_space_to_the_game(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertTrue("@interface GWOverlayWindow : UIWindow" in menu)
+        self.assertTrue("hit == self.rootViewController.view" in menu)
+        self.assertTrue("[[GWOverlayWindow alloc] initWithWindowScene:scene]" in menu)
+
+    def test_menu_waits_for_an_active_scene_and_cleans_up_observer(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertTrue("UISceneActivationStateForegroundActive" in menu)
+        self.assertTrue("UISceneDidActivateNotification" in menu)
+        self.assertTrue("removeObserver:gSceneObserver" in menu)
+
+
+if __name__ == "__main__":
+    unittest.main()

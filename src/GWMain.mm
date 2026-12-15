@@ -1,20 +1,18 @@
-// GWMain.mm - entry for the minimal core slice.
-//
-// Slice 1 scope: identity gate + lifecycle discovery only.
-// No panel, no feature hooks, no persisted state, no feature writes.
+// GWMain.mm - identity-gated core with a settings-only UIKit panel.
 //
 // Startup order:
 //   1. constructor logs "[init] loaded"
 //   2. on the main queue, 2 s later: check image + app identity
-//   3. install the six lifecycle redirects and log the count
-//   4. each redirect logs the first instance it sees (LogOnce keys 21..24)
+//   3. load local settings and request the UIKit panel
+// No lifecycle redirects or gameplay writes are installed in this slice.
 
 #import <Foundation/Foundation.h>
 
 #include <cstdlib>
 
-#include "GWRegistry.hpp"
 #include "GWRuntime.hpp"
+#include "GWConfig.hpp"
+#include "GWMenu.hpp"
 
 using namespace gw;
 
@@ -32,8 +30,9 @@ static void Bootstrap() {
         return;
     }
 
-    int redirects = InstallRegistryHooks();
-    Log("[init] core ready: redirects=%d/6", redirects);
+    LoadConfig();
+    PresentMenu();
+    Log("[init] core ready: hooks=disabled menu=settings-only");
 }
 
 __attribute__((constructor))

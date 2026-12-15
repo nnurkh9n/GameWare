@@ -13,13 +13,13 @@ LIBRARY_NAME = GameWare
 
 GameWare_FILES = \
 	src/GWRuntime.mm \
-	src/GWHook.mm \
-	src/GWRegistry.mm \
+	src/GWConfig.mm \
+	src/GWMenu.mm \
 	src/GWMain.mm
 
 GameWare_CFLAGS = -fobjc-arc -std=c++17 -O2 -Wall
 GameWare_CCFLAGS = -fobjc-arc -std=c++17 -O2
-GameWare_FRAMEWORKS = Foundation
+GameWare_FRAMEWORKS = Foundation UIKit QuartzCore
 GameWare_LDFLAGS = -undefined dynamic_lookup -Wl,-not_for_dyld_shared_cache
 
 include $(THEOS_MAKE_PATH)/library.mk

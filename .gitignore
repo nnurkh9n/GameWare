@@ -2,3 +2,4 @@
 packages/
 *.deb
 *.ipa
+__pycache__/

@@ -37,6 +37,15 @@ jobs:
           make clean || true
           make FINALPACKAGE=1
 
+      - name: Test settings and menu source contracts
+        run: |
+          set -e
+          clang++ -x objective-c++ -std=c++17 -fobjc-arc -Wall -Wextra -DGW_CONFIG_TESTING \
+            -framework Foundation -Isrc tests/config_test.mm src/GWConfig.mm \
+            -o /tmp/gameware-config-tests
+          /tmp/gameware-config-tests
+          python3 -m unittest discover -s tests -p 'test_*.py' -v
+
       - name: Show artifact
         run: find .theos -name "*.dylib" -exec file {} \;
 
