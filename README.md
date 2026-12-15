@@ -17,7 +17,10 @@ Minimal injected core for **CounterFlame 1.4.1 (build 7)**, bundle
 - `src/GWMenu.*` - floating `GW` button and dark, purple-accent UIKit panel.
   The button opens/closes the panel, can be moved/resized, and can be hidden
   (long-press) or restored (triple-tap on the small dot). The panel scale and
-  button size are configurable and persisted.
+  button size are configurable and persisted. On narrow portrait screens,
+  categories use horizontally scrollable tabs; wider layouts retain the
+  vertical sidebar. The panel and floating button are constrained to the
+  current safe area and relaid out when bounds change.
   The current `GW` text is a placeholder, not the requested logo monogram.
 
 The supplied catalog is present in the UI, including Rage, Legit, Visuals,
@@ -80,6 +83,8 @@ Then re-sign and install. Expected log breadcrumbs:
    and confirm settings survive relaunch. Check `gw::DismissMenu()` teardown
    using a development harness; no user-facing unload control is provided.
 
-Status: active sources include identity checks and settings UI; iOS build and device
-runtime have not been checked. Build on the configured macOS/theos GitHub
-Actions runner before installing; do not treat settings-only controls as live.
+Status: the earlier settings-only revision built successfully on GitHub Actions,
+but the current portrait-layout changes have not yet been built by CI or checked
+on an iOS device. Host source-contract tests do not prove compilation or layout.
+Build the current revision on the configured macOS/theos GitHub Actions runner
+before installing; do not treat settings-only controls as live.

@@ -20,6 +20,18 @@ static UIWindow* gWindow = nil;
 static id gSceneObserver = nil;
 static void ApplyUiSettings();
 
+static CGRect SafeBounds(UIView* root) {
+    CGRect bounds = UIEdgeInsetsInsetRect(root.bounds, root.safeAreaInsets);
+    return CGRectInset(bounds, 8, 8);
+}
+
+static CGRect ClampToSafeBounds(CGRect frame, UIView* root) {
+    CGRect safe = SafeBounds(root);
+    frame.origin.x = MAX(CGRectGetMinX(safe), MIN(frame.origin.x, CGRectGetMaxX(safe) - frame.size.width));
+    frame.origin.y = MAX(CGRectGetMinY(safe), MIN(frame.origin.y, CGRectGetMaxY(safe) - frame.size.height));
+    return frame;
+}
+
 // ---------------------------------------------------------------- styling
 static UIColor* Accent()   { return [UIColor colorWithRed:0.65 green:0.37 blue:0.96 alpha:1]; }
 static UIColor* CardBg()   { return [UIColor colorWithWhite:1.0 alpha:0.045]; }
@@ -74,6 +86,7 @@ static UIView* ToggleRow(CGFloat w, NSString* title, bool Config::*m, void (^aft
     UIView* row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 42)];
     UILabel* l = MakeLabel(title, 13, TextMain(), UIFontWeightRegular);
     l.frame = CGRectMake(12, 0, w - 80, 42);
+    l.numberOfLines = 2;
     [row addSubview:l];
     UISwitch* sw = [[UISwitch alloc] initWithFrame:CGRectMake(w - 62, 6, 51, 31)];
     sw.onTintColor = Accent();
@@ -139,13 +152,15 @@ static UIView* IntSliderRow(CGFloat w, NSString* title, int Config::*m, int lo, 
 }
 
 static UIView* PickerRow(CGFloat w, NSString* title, int Config::*m, NSArray<NSString*>* opts) {
-    UIView* row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 42)];
+    BOOL stacked = w < 360;
+    UIView* row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, stacked ? 72 : 42)];
     UILabel* l = MakeLabel(title, 13, TextMain(), UIFontWeightRegular);
-    l.frame = CGRectMake(12, 0, w - 150, 42);
+    l.frame = stacked ? CGRectMake(12, 0, w - 24, 30) : CGRectMake(12, 0, w - 150, 42);
+    l.numberOfLines = 2;
     [row addSubview:l];
     UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
     b.tag = 77;
-    b.frame = CGRectMake(w - 138, 7, 126, 28);
+    b.frame = stacked ? CGRectMake(12, 30, w - 24, 36) : CGRectMake(w - 138, 7, 126, 28);
     NSInteger idx = MIN(MAX(0, Cfg().*m), (NSInteger)opts.count - 1);
     [b setTitle:opts[idx] forState:UIControlStateNormal];
     [b setTitleColor:TextMain() forState:UIControlStateNormal];
@@ -163,13 +178,15 @@ static UIView* PickerRow(CGFloat w, NSString* title, int Config::*m, NSArray<NSS
 }
 
 static UIView* ColorRow(CGFloat w, NSString* title, int Config::*m) {
-    UIView* row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, 42)];
+    BOOL stacked = w < 360;
+    UIView* row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, stacked ? 72 : 42)];
     UILabel* l = MakeLabel(title, 13, TextMain(), UIFontWeightRegular);
-    l.frame = CGRectMake(12, 0, w - 150, 42);
+    l.frame = stacked ? CGRectMake(12, 0, w - 24, 30) : CGRectMake(12, 0, w - 150, 42);
+    l.numberOfLines = 2;
     [row addSubview:l];
     UIButton* b = [UIButton buttonWithType:UIButtonTypeCustom];
     b.tag = 77;
-    b.frame = CGRectMake(w - 138, 10, 126, 22);
+    b.frame = stacked ? CGRectMake(12, 30, w - 24, 36) : CGRectMake(w - 138, 10, 126, 22);
     b.layer.cornerRadius = 6;
     b.layer.borderWidth = 1;
     b.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.2].CGColor;
@@ -277,6 +294,10 @@ static NSArray<NSString*>* Opts(int n, ...) {
     [super layoutSubviews];
     ApplyUiSettings();
 }
+- (void)safeAreaInsetsDidChange {
+    [super safeAreaInsetsDidChange];
+    [self setNeedsLayout];
+}
 @end
 
 @interface GWOverlayWindow : UIWindow
@@ -336,9 +357,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
 - (void)setDiameter:(CGFloat)size {
     CGRect f = self.frame; f.size = CGSizeMake(size, size); self.frame = f;
     if (self.superview) {
-        f.origin.x = MAX(0, MIN(f.origin.x, self.superview.bounds.size.width - size));
-        f.origin.y = MAX(0, MIN(f.origin.y, self.superview.bounds.size.height - size));
-        self.frame = f;
+        self.frame = ClampToSafeBounds(f, self.superview);
     }
     self.layer.cornerRadius = size / 2;
     _glyph.font = [UIFont systemFontOfSize:MAX(11.0, size * 0.25) weight:UIFontWeightHeavy];
@@ -360,8 +379,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
     CGPoint d = [g translationInView:self.superview];
     CGRect f = self.frame;
     f.origin.x += d.x; f.origin.y += d.y;
-    f.origin.x = MAX(0, MIN(f.origin.x, self.superview.bounds.size.width - f.size.width));
-    f.origin.y = MAX(0, MIN(f.origin.y, self.superview.bounds.size.height - f.size.height));
+    f = ClampToSafeBounds(f, self.superview);
     self.frame = f;
     [g setTranslation:CGPointZero inView:self.superview];
     if (g.state == UIGestureRecognizerStateEnded) {
@@ -411,6 +429,9 @@ static NSArray<NSString*>* Opts(int n, ...) {
     UILabel* _status;
     UITextField* _cfgName;
     UILabel* _cfgList;
+    CGSize _builtSize;
+    BOOL _compactLayout;
+    BOOL _buildingLayout;
 }
 
 - (instancetype)initWithFrame:(CGRect)frame {
@@ -420,6 +441,8 @@ static NSArray<NSString*>* Opts(int n, ...) {
         self.layer.borderWidth = 1;
         self.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
         _active = 0;
+        _builtSize = frame.size;
+        _compactLayout = frame.size.width <= 520;
         [self buildHeader];
         [self buildTabs];
         [self buildPages];
@@ -450,14 +473,18 @@ static NSArray<NSString*>* Opts(int n, ...) {
 
 - (void)buildTabs {
     NSArray* names = @[@"Rage", @"Legit", @"Visuals", @"Misc", @"World", @"Inventory", @"Settings"];
-    UIScrollView* rail = [[UIScrollView alloc] initWithFrame:CGRectMake(6, 54, 94, self.bounds.size.height - 60)];
-    rail.showsVerticalScrollIndicator = NO;
+    UIScrollView* rail = _compactLayout
+        ? [[UIScrollView alloc] initWithFrame:CGRectMake(8, 52, self.bounds.size.width - 16, 42)]
+        : [[UIScrollView alloc] initWithFrame:CGRectMake(6, 54, 94, self.bounds.size.height - 60)];
+    rail.showsVerticalScrollIndicator = !_compactLayout;
+    rail.showsHorizontalScrollIndicator = NO;
+    rail.alwaysBounceHorizontal = _compactLayout;
     _tabs = [NSMutableArray array];
     CGFloat y = 0;
     __weak CFPanel* weakSelf = self;
     for (NSString* n in names) {
         UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
-        b.frame = CGRectMake(0, y, 94, 38);
+        b.frame = _compactLayout ? CGRectMake(y, 2, 82, 38) : CGRectMake(0, y, 94, 38);
         [b setTitle:n forState:UIControlStateNormal];
         b.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightSemibold];
         [b setTitleColor:TextMain() forState:UIControlStateNormal];
@@ -468,15 +495,19 @@ static NSArray<NSString*>* Opts(int n, ...) {
             forControlEvents:UIControlEventTouchUpInside];
         [rail addSubview:b];
         [_tabs addObject:b];
-        y += 44;
+        y += _compactLayout ? 88 : 44;
     }
-    rail.contentSize = CGSizeMake(94, y);
+    rail.contentSize = _compactLayout ? CGSizeMake(y, 42) : CGSizeMake(94, y);
     [self addSubview:rail];
 }
 
 - (UIScrollView*)newPage {
+    CGFloat x = _compactLayout ? 8 : 108;
+    CGFloat top = _compactLayout ? 100 : 54;
+    CGFloat leftInset = _compactLayout ? 16 : 114;
     UIScrollView* sv = [[UIScrollView alloc] initWithFrame:
-        CGRectMake(108, 54, self.bounds.size.width - 114, self.bounds.size.height - 60)];
+        CGRectMake(x, top, MAX(1, self.bounds.size.width - leftInset),
+                   MAX(1, self.bounds.size.height - top - 8))];
     sv.showsVerticalScrollIndicator = YES;
     sv.hidden = YES;
     [self addSubview:sv];
@@ -900,18 +931,49 @@ static NSArray<NSString*>* Opts(int n, ...) {
 
 - (void)updateStatusWithText:(NSString*)text { _status.text = text; }
 
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGSize size = self.bounds.size;
+    BOOL compact = size.width <= 520;
+    if (_buildingLayout || (CGSizeEqualToSize(size, _builtSize) && compact == _compactLayout)) return;
+    _buildingLayout = YES;
+    NSInteger selected = _active;
+    [self endEditing:YES];
+    NSMutableArray<NSValue*>* offsets = [NSMutableArray array];
+    for (UIScrollView* page in _pages) [offsets addObject:[NSValue valueWithCGPoint:page.contentOffset]];
+    for (UIView* view in self.subviews) [view removeFromSuperview];
+    _builtSize = size;
+    _compactLayout = compact;
+    [self buildHeader];
+    [self buildTabs];
+    [self buildPages];
+    for (NSUInteger i = 0; i < MIN(offsets.count, _pages.count); ++i) {
+        UIScrollView* page = _pages[i];
+        CGFloat maxY = MAX(0, page.contentSize.height - page.bounds.size.height);
+        page.contentOffset = CGPointMake(0, MIN(MAX(0, offsets[i].CGPointValue.y), maxY));
+    }
+    [self selectTab:selected];
+    _buildingLayout = NO;
+}
+
 @end
 
 static void ApplyUiSettings() {
     UIView* root = gWindow.rootViewController.view;
     CFPanel* panel = (CFPanel*)[root viewWithTag:99];
     if (panel) {
+        CGRect available = SafeBounds(root);
+        if (available.size.width <= 1 || available.size.height <= 1) return;
+        BOOL wide = available.size.width > available.size.height && available.size.width >= 600;
+        CGFloat width = MIN(available.size.width, wide ? 680 : 430);
+        CGFloat height = MIN(available.size.height, 600);
+        panel.bounds = CGRectMake(0, 0, width, height);
         CGFloat scale = std::isfinite(Cfg().menuScale)
             ? MAX(0.65, MIN(1.25, Cfg().menuScale)) : 1.0;
-        scale = MIN(scale, MIN((root.bounds.size.width - 16) / panel.bounds.size.width,
-                               (root.bounds.size.height - 16) / panel.bounds.size.height));
+        scale = MIN(scale, MIN(available.size.width / width, available.size.height / height));
         panel.transform = CGAffineTransformMakeScale(scale, scale);
-        panel.center = CGPointMake(CGRectGetMidX(root.bounds), CGRectGetMidY(root.bounds));
+        panel.center = CGPointMake(CGRectGetMidX(available), CGRectGetMidY(available));
+        [panel layoutIfNeeded];
     }
     CFFab* fab = (CFFab*)[root viewWithTag:98];
     [fab applyHiddenState:Cfg().fabHidden];

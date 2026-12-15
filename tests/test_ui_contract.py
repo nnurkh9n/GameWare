@@ -62,7 +62,7 @@ class UIContract(unittest.TestCase):
 
     def test_categories_use_a_vertical_sidebar(self):
         menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
-        self.assertIn("rail.showsVerticalScrollIndicator = NO", menu)
+        self.assertIn("rail.showsVerticalScrollIndicator = !_compactLayout", menu)
         self.assertIn('@"GameWare"', menu)
         self.assertFalse('@"GameWare.cc"' in menu)
 
@@ -87,6 +87,20 @@ class UIContract(unittest.TestCase):
         self.assertTrue("UISceneActivationStateForegroundActive" in menu)
         self.assertTrue("UISceneDidActivateNotification" in menu)
         self.assertTrue("removeObserver:gSceneObserver" in menu)
+
+    def test_portrait_layout_uses_horizontal_tabs_and_rebuilds_pages(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertIn("_compactLayout = frame.size.width <= 520", menu)
+        self.assertIn("rail.showsHorizontalScrollIndicator = NO", menu)
+        self.assertIn("[self buildPages]", menu)
+        self.assertIn("- (void)layoutSubviews", menu)
+
+    def test_panel_and_floating_button_respect_safe_area_after_resize(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertIn("root.safeAreaInsets", menu)
+        self.assertIn("CGRectInset(bounds", menu)
+        self.assertIn("ClampToSafeBounds(f, self.superview)", menu)
+        self.assertIn("[fab applyHiddenState:Cfg().fabHidden]", menu)
 
 
 if __name__ == "__main__":
