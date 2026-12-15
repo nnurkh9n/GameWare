@@ -83,8 +83,9 @@ Then re-sign and install. Expected log breadcrumbs:
    and confirm settings survive relaunch. Check `gw::DismissMenu()` teardown
    using a development harness; no user-facing unload control is provided.
 
-Status: the earlier settings-only revision built successfully on GitHub Actions,
-but the current portrait-layout changes have not yet been built by CI or checked
-on an iOS device. Host source-contract tests do not prove compilation or layout.
-Build the current revision on the configured macOS/theos GitHub Actions runner
-before installing; do not treat settings-only controls as live.
+Status: portrait-layout revision `05bae08` built successfully as an arm64 dylib
+in [GitHub Actions run 49589987879](https://github.com/nnurkh9n/GameWare/actions/runs/49589987879).
+Foundation configuration tests and all 14 source-contract checks passed.
+Device runtime, portrait rendering, rotation, and the reported loading-screen
+crash remain unverified. Host source-contract tests do not prove UI behavior;
+do not treat settings-only controls as live gameplay features.
