@@ -162,6 +162,15 @@ class UIContract(unittest.TestCase):
         self.assertIn("src/GWSkinCatalogGenerated.mm", makefile)
         self.assertIn("src/GWSkinAtlas.mm", makefile)
 
+    def test_radar_hack_uses_the_dumped_manager_instead_of_logging_unresolved(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('UClass("", "RadarManager")', engine)
+        self.assertIn('"AddVisible", 3', engine)
+        self.assertIn('"RemoveAllVisible", 1', engine)
+        self.assertIn('"get_ActorNumber"', engine)
+        self.assertNotIn("radarHack unresolved: no validated radar display hook", engine)
+        self.assertIn("ApplyRadar(c, cfg);", engine)
+
     def test_generated_skin_catalog_matches_the_atlas_and_categories(self):
         generated = (ROOT / "src/GWSkinCatalogGenerated.mm").read_text(encoding="utf-8")
         atlas = (ROOT / "src/GWSkinAtlas.mm").read_text(encoding="utf-8")

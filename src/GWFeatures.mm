@@ -64,6 +64,7 @@ struct Runtime {
     void* dofCls = nullptr;
     void* toneCls = nullptr;
     void* radarCls = nullptr;
+    void* radarMgrCls = nullptr;
     void* weaponMatCls = nullptr;
     void* gameManagerCls = nullptr;
     void* gameSettingsCls = nullptr;
@@ -102,6 +103,7 @@ struct ModState {
     bool chatWorked = false;
     bool ambWorked = false;
     bool skinResolved = false;
+    bool radarResolved = false;
 };
 
 ModState gMod;
@@ -386,6 +388,7 @@ void TouchConfig() {
 
 struct Ent {
     void* pc = nullptr;
+    void* pl = nullptr;
     Vector3 feet{0, 0, 0};
     Vector3 head{0, 0, 0};
     Vector3 chest{0, 0, 0};
@@ -564,6 +567,7 @@ void BuildCtx(Ctx& c) {
         bool hok = false;
         e.health = ReadHealth(pc, hok);
         void* pl = CallObj0(pc, "get_Player");
+        e.pl = pl;
         if (pl) {
             e.name = CallString(pl, "get_NickName");
             e.team = CallString(pl, "get_Team");
@@ -758,6 +762,81 @@ void ApplyWallAndCulling(const Ctx& c, const Config& cfg) {
     } else if (!cfg.noCulling && !cfg.wallhack && gNoCullWasOn) {
         gNoCullWasOn = false;
     }
+}
+
+// ---- radar ---------------------------------------------------------------
+//
+// RadarManager keeps a per-observer set of visible enemies and a last-known
+// position table; RadarView draws from that cache. The hack re-adds every
+// enemy to the local observer's set on a short interval, so the game's own
+// line-of-sight removals are undone without hiding the real spotting state.
+
+void* gRadarMgr = nullptr;
+bool gRadarWasOn = false;
+std::chrono::steady_clock::time_point gLastRadar = Now() - std::chrono::seconds(10);
+
+void ApplyRadar(const Ctx& c, const Config& cfg) {
+    if (!cfg.radarHack) {
+        if (gRadarWasOn && Alive(gRadarMgr)) {
+            void* rm = MethodOf(gRadarMgr, "RemoveAllVisible", 1);
+            if (rm) {
+                for (const Ent& e : c.ents) {
+                    if (!e.pl || e.local || e.friendly) continue;
+                    void* args[] = {e.pl};
+                    bool ok = false;
+                    InvokeRaw(rm, gRadarMgr, args, &ok);
+                }
+            }
+            AddLog(0.8f, 0.8f, 0.8f, "radar hack off");
+        }
+        gRadarWasOn = false;
+        gRadarMgr = nullptr;
+        gMod.radarResolved = false;
+        return;
+    }
+
+    if (!gRT.radarMgrCls) {
+        LogOnce(0x47471010, "[feature] radarHack unresolved: RadarManager not found");
+        return;
+    }
+    void* mgr = Alive(gRadarMgr) ? gRadarMgr : SingletonInstance(gRT.radarMgrCls);
+    if (!Alive(mgr)) mgr = FindObjectOfType(gRT.radarMgrCls);
+    if (!Alive(mgr)) {
+        LogOnce(0x47471010, "[feature] radarHack unresolved: no RadarManager instance");
+        return;
+    }
+    gRadarMgr = mgr;
+
+    void* add = MethodOf(mgr, "AddVisible", 3);
+    if (!add) {
+        LogOnce(0x47471010, "[feature] radarHack unresolved: RadarManager.AddVisible not resolved");
+        return;
+    }
+    if (!c.localPlayer) return;
+    bool okActor = false;
+    int actor = CallInt(c.localPlayer, "get_ActorNumber", &okActor);
+    if (!okActor) return;
+
+    const auto now = Now();
+    if (std::chrono::duration<float>(now - gLastRadar).count() < 0.1f) return;
+    gLastRadar = now;
+
+    int added = 0;
+    for (const Ent& e : c.ents) {
+        if (!e.pl || e.local || e.friendly) continue;
+        Vector3 pos = e.feet;
+        int observer = actor;
+        void* args[] = {e.pl, &observer, &pos};
+        bool ok = false;
+        InvokeRaw(add, mgr, args, &ok);
+        if (ok) ++added;
+    }
+    gMod.radarResolved = added > 0;
+    if (!gRadarWasOn && added > 0) {
+        AddLog(0.5f, 0.85f, 1.0f, "radar hack: %d enemies spotted", added);
+        Log("[feature] radar AddVisible on %d enemies", added);
+    }
+    gRadarWasOn = added > 0;
 }
 
 // ---- ESP snapshot --------------------------------------------------------
@@ -1339,8 +1418,6 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
         gChatBaseline = false;
     }
 
-    if (cfg.radarHack)
-        LogOnce(0x47471010, "[feature] radarHack unresolved: no validated radar display hook");
     if (cfg.overrideName || cfg.clanTag || cfg.tagAnimation)
         LogOnce(0x47471012, "[feature] identity override unresolved: no validated profile write path");
     if (cfg.hitSound || cfg.killSound)
@@ -1973,6 +2050,7 @@ bool Features::Init() {
         gRT.dofCls = UClass("UnityStandardAssets.ImageEffects", "DepthOfField");
         gRT.toneCls = UClass("UnityStandardAssets.ImageEffects", "Tonemapping");
         gRT.radarCls = UClass("ScarletWork.Game.Radar", "RadarView");
+        gRT.radarMgrCls = UClass("", "RadarManager");
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");
@@ -2073,6 +2151,7 @@ void Features::Tick() {
     BuildCtx(c);
 
     ApplyWallAndCulling(c, cfg);
+    ApplyRadar(c, cfg);
     BuildEsp(c, cfg);
     ApplyAimAndCombat(c, cfg);
     ApplyAntiAim(c, cfg);
@@ -2099,6 +2178,7 @@ std::vector<FeatureStatus> Features::Statuses() {
     add("Wallhack", StateForGroup(c.wallhack, gMod.wallResolved && il, false));
     add("NoCulling", StateForGroup(c.noCulling, gRT.pcCls != nullptr && il, false));
     add("ESP", StateForGroup(AnyEspOn(c), gRT.pcCls != nullptr && gRT.cameraCls != nullptr && il, false));
+    add("Radar", StateForGroup(c.radarHack, gMod.radarResolved && il, true));
     add("AimAssist", StateForGroup(c.aimAssist, gRT.cameraCls != nullptr && gRT.pcCls != nullptr && il, false));
     add("Rage", StateForGroup(c.rageEnabled, gRT.pcCls != nullptr && gRT.cameraCls != nullptr && il, true));
     add("AntiAim", StateForGroup(c.antiAimEnabled, gRT.cameraCls != nullptr && gRT.transformCls != nullptr && il, true));

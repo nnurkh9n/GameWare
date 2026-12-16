@@ -70,6 +70,12 @@ Wired through reflected targets:
   sliced from an atlas compiled into the dylib, so no game memory is read for
   the UI. StatTrack, stickers, graffiti and gloves still need a server-side
   path and stay unresolved.
+- **Radar**: enemies are re-added to the local observer's visible set through
+  `RadarManager.AddVisible(Player, int, Vector3)` on a 100 ms interval, so the
+  game's own line-of-sight removals are undone. The radar view reads the same
+  cache the hack feeds, so it stays consistent with real spotting.
+  Reported as partial: the observer filter is inferred from the dump and is
+  not device-validated.
 - **Streamer mode** (Settings page): while the main screen is captured — a
   ReplayKit broadcast, a recording, an AirPlay mirror, or the 750 ms window
   after a manual screenshot — the ESP canvas, menu and floating button are
@@ -85,7 +91,7 @@ Partial or unresolved (logged once, shown as partial/n/a):
   (auto-wall, multi-point, smoke/flash checks, visible-only, weapon filter),
   trigger extras (smoke/flash/wall checks, lethal-only).
 - Backtrack (no history buffer accessor), fog (no RenderSettings fog setters),
-  weather/lightning/wet surfaces/skybox presets/per-map ambience, radar hack,
+  weather/lightning/wet surfaces/skybox presets/per-map ambience,
   inventory extras (StatTrack, stickers, graffiti, gloves), identity override,
   hit/kill sounds, super toss,
   knife bot, auto grenade, combat event logs, tracer/hit-marker visuals,
