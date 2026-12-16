@@ -37,6 +37,21 @@ jobs:
           make clean || true
           make FINALPACKAGE=1 2>&1 | tee build.log
 
+      - name: Report build errors
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          p = pathlib.Path('build.log')
+          if not p.exists():
+              print('::error title=Build log::build.log missing')
+              raise SystemExit(0)
+          lines = p.read_text(errors='replace').splitlines()[-120:]
+          msg = '\n'.join(lines)[-60000:]
+          msg = msg.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+          print('::error title=Build log::' + msg)
+          PY
+
       - name: Test settings and menu source contracts
         run: |
           set -e
