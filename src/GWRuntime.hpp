@@ -1,8 +1,8 @@
 // GWRuntime.hpp - image base, identity gate, logging, null check.
 //
-// UnityFramework exports no il2cpp_* symbols, so nothing is resolved through
-// the IL2CPP API; addresses come from GWTarget.hpp and are validated against
-// the image base and the app identity at run time.
+// Gameplay types are resolved at run time through the il2cpp_* exports of
+// UnityFramework (see GWIl2Cpp.mm). The image base and app identity are still
+// validated here before the feature engine is allowed to start.
 
 #pragma once
 

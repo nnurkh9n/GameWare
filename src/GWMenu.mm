@@ -9,6 +9,9 @@
 #include "GWMenu.hpp"
 #include "GWConfig.hpp"
 #include "GWRuntime.hpp"
+#include "GWFeatures.hpp"
+
+#import <QuartzCore/CAShapeLayer.h>
 
 #include <cstdarg>
 #include <cmath>
@@ -18,6 +21,7 @@ using namespace gw;
 
 static UIWindow* gWindow = nil;
 static id gSceneObserver = nil;
+static NSTimer* gCanvasTimer = nil;
 static void ApplyUiSettings();
 
 static CGRect SafeBounds(UIView* root) {
@@ -30,6 +34,16 @@ static CGRect ClampToSafeBounds(CGRect frame, UIView* root) {
     frame.origin.x = MAX(CGRectGetMinX(safe), MIN(frame.origin.x, CGRectGetMaxX(safe) - frame.size.width));
     frame.origin.y = MAX(CGRectGetMinY(safe), MIN(frame.origin.y, CGRectGetMaxY(safe) - frame.size.height));
     return frame;
+}
+
+// ---------------------------------------------------------------- feature snapshots
+// The menu never performs gameplay writes. It reads this read-only reflection
+// of the feature engine; the bridge is implemented in GWFeatures.mm.
+
+static std::vector<gw::LogLine> logs;
+
+static void RefreshFeatureSnapshots() {
+    logs = gw::Features::Logs();
 }
 
 // ---------------------------------------------------------------- styling
@@ -341,6 +355,104 @@ static NSArray<NSString*>* Opts(int n, ...) {
 }
 @end
 
+// ---------------------------------------------------------------- ESP canvas
+
+@interface GWEspCanvas : UIView
+- (void)reloadSnapshot;
+@end
+
+@implementation GWEspCanvas
+- (instancetype)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.backgroundColor = UIColor.clearColor;
+        self.userInteractionEnabled = NO;
+        self.opaque = NO;
+        self.contentMode = UIViewContentModeRedraw;
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    }
+    return self;
+}
+- (void)reloadSnapshot { [self setNeedsDisplay]; }
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+    const CGSize size = self.bounds.size;
+    if (size.width < 2 || size.height < 2) return;
+
+    RefreshFeatureSnapshots();
+    const Config& cfg = Cfg();
+
+    // Aim FOV circle.
+    float fovNorm = gw::Features::FovCircleNorm();
+    if (fovNorm > 0.0f) {
+        float radius = fovNorm * 0.5f * size.width;
+        radius = MIN(MAX(radius, 4.0f), size.height);
+        CGContextSetStrokeColorWithColor(ctx, [Accent() colorWithAlphaComponent:0.55].CGColor);
+        CGContextSetLineWidth(ctx, 1.0f);
+        CGContextStrokeEllipseInRect(ctx, CGRectMake(size.width * 0.5f - radius, size.height * 0.5f - radius,
+                                                     radius * 2.0f, radius * 2.0f));
+    }
+
+    // ESP boxes.
+    for (const auto& e : gw::Features::Esp()) {
+        CGRect box = CGRectMake(e.x * size.width, e.y * size.height,
+                                MAX(2.0, e.w * size.width), MAX(2.0, e.h * size.height));
+        float rgba[4] = {1, 0.16f, 0.16f, 1};
+        PaletteColor(e.friendly ? cfg.colorTeam : cfg.colorEnemy, rgba);
+        UIColor* col = [UIColor colorWithRed:rgba[0] green:rgba[1] blue:rgba[2] alpha:0.95];
+        if (cfg.espBox) {
+            CGContextSetStrokeColorWithColor(ctx, col.CGColor);
+            CGContextSetLineWidth(ctx, 1.4f);
+            CGContextStrokeRect(ctx, box);
+        }
+        if (cfg.espHealth && e.health >= 0.0f) {
+            float frac = MIN(MAX(e.health, 0.0f), 1.0f);
+            CGRect bar = CGRectMake(box.origin.x - 5.0f, box.origin.y, 3.0f, box.size.height);
+            CGContextSetFillColorWithColor(ctx, [[UIColor colorWithWhite:0.05 alpha:0.7] CGColor]);
+            CGContextFillRect(ctx, bar);
+            CGFloat h = box.size.height * frac;
+            CGRect fill = CGRectMake(bar.origin.x, bar.origin.y + (box.size.height - h), bar.size.width, h);
+            UIColor* hc = frac > 0.5f ? [UIColor colorWithRed:0.25 green:0.95 blue:0.4 alpha:0.95]
+                                      : [UIColor colorWithRed:1 green:0.3 blue:0.25 alpha:0.95];
+            CGContextSetFillColorWithColor(ctx, hc.CGColor);
+            CGContextFillRect(ctx, fill);
+        }
+        if (cfg.espName || cfg.espDistance) {
+            NSMutableArray<NSString*>* parts = [NSMutableArray array];
+            if (cfg.espName && !e.name.empty()) [parts addObject:@(e.name.c_str())];
+            if (cfg.espDistance)
+                [parts addObject:[NSString stringWithFormat:@"%.0fm", e.distance]];
+            if (parts.count) {
+                NSString* label = [parts componentsJoinedByString:@" "];
+                NSDictionary* attrs = @{
+                    NSFontAttributeName: [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightMedium],
+                    NSForegroundColorAttributeName: col,
+                    NSBackgroundColorAttributeName: [UIColor colorWithWhite:0 alpha:0.45],
+                };
+                CGFloat tw = MIN(box.size.width, 180.0);
+                [label drawInRect:CGRectMake(box.origin.x, box.origin.y - 12.0, MAX(tw, 40.0), 12.0)
+                   withAttributes:attrs];
+            }
+        }
+    }
+
+    // Event log (bottom-left).
+    CGFloat logY = size.height - 10.0 - (CGFloat)logs.size() * 12.0;
+    if (logY < 8.0) logY = 8.0;
+    for (const auto& l : logs) {
+        if (logY + 12.0 > size.height - 4.0) break;
+        NSDictionary* attrs = @{
+            NSFontAttributeName: [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightMedium],
+            NSForegroundColorAttributeName:
+                [UIColor colorWithRed:l.r green:l.g blue:l.b alpha:0.92],
+        };
+        [@(l.text.c_str()) drawInRect:CGRectMake(10.0, logY, MAX(10.0, size.width * 0.6), 12.0)
+                       withAttributes:attrs];
+        logY += 12.0;
+    }
+}
+@end
+
 // ---------------------------------------------------------------- floating button
 
 @interface CFFab : UIView <UIGestureRecognizerDelegate>
@@ -440,6 +552,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
 - (void)selectTab:(NSInteger)index;
 - (void)refresh;
 - (void)updateStatusWithText:(NSString*)text;
+- (void)refreshStatus;
 - (void)reloadList;
 - (void)buildHeader;
 - (void)buildTabs;
@@ -485,7 +598,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
     UILabel* t = MakeLabel(@"GameWare", 13, Accent(), UIFontWeightHeavy);
     t.frame = CGRectMake(12, 8, 180, 20);
     [self addSubview:t];
-    _status = MakeLabel(@"SETTINGS ONLY - gameplay features not connected", 9, TextDim(), UIFontWeightRegular);
+    _status = MakeLabel(@"features: loading...", 9, TextDim(), UIFontWeightRegular);
     _status.frame = CGRectMake(12, 26, self.bounds.size.width - 24, 22);
     _status.numberOfLines = 2;
     [self addSubview:_status];
@@ -561,7 +674,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
 - (void)buildRagePage:(UIScrollView*)sv {
     CGFloat w = sv.bounds.size.width, y = 28;
     UIView* c = Card(@"MAIN", w);
-    AddT(c, &y, w, @"Enabled (settings only)", &Config::rageEnabled);
+    AddT(c, &y, w, @"Enabled", &Config::rageEnabled);
     AddT(c, &y, w, @"Silent Aim", &Config::rageSilentAim);
     AddT(c, &y, w, @"Automatic Fire", &Config::rageAutoFire);
     AddS(c, &y, w, @"Aim FOV", &Config::aimFovPx, 0, 500);
@@ -648,8 +761,8 @@ static NSArray<NSString*>* Opts(int n, ...) {
 
 - (void)buildLegitPage:(UIScrollView*)sv {
     CGFloat w = sv.bounds.size.width, y = 28;
-    UIView* c = Card(@"AIMBOT / SETTINGS ONLY", w);
-    AddT(c, &y, w, @"Aim Assist (settings only)", &Config::aimAssist);
+    UIView* c = Card(@"AIMBOT", w);
+    AddT(c, &y, w, @"Aim Assist", &Config::aimAssist);
     AddP(c, &y, w, @"Aim Part", &Config::aimPart, Opts(2, @"Head", @"Chest"));
     AddS(c, &y, w, @"Gain", &Config::aimGain, 0.05f, 2.0f);
     AddS(c, &y, w, @"Max Deg/Tick", &Config::aimMaxDegPerTick, 0.5f, 30.0f);
@@ -661,7 +774,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
     y = 28; c = Card(@"AIMBOT", w);
     AddP(c, &y, w, @"Weapon", &Config::legitWeapon,
          Opts(7, @"Global", @"Pistols", @"SMGs", @"Rifles", @"Shotguns", @"Snipers", @"LMGs"));
-    AddT(c, &y, w, @"Enabled (settings only)", &Config::legitAimEnabled);
+    AddT(c, &y, w, @"Enabled", &Config::legitAimEnabled);
     AddS(c, &y, w, @"Field of View", &Config::legitAimFov, 0, 300);
     AddS(c, &y, w, @"Smoothing", &Config::legitSmoothing, 0, 1);
     AddS(c, &y, w, @"Humanize", &Config::legitHumanize, 0, 1);
@@ -683,7 +796,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
     AppendCard(sv, c);
 
     y = 28; c = Card(@"TRIGGERBOT", w);
-    AddT(c, &y, w, @"Enabled (settings only)", &Config::triggerEnabled);
+    AddT(c, &y, w, @"Enabled", &Config::triggerEnabled);
     AddS(c, &y, w, @"Delay", &Config::triggerDelay, 0, 500);
     AddS(c, &y, w, @"Hit Chance", &Config::triggerHitChance, 0, 100);
     AddT(c, &y, w, @"Magnet", &Config::triggerMagnet);
@@ -697,7 +810,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
     AppendCard(sv, c);
 
     y = 28; c = Card(@"BACKTRACK", w);
-    AddT(c, &y, w, @"Enabled (settings only)", &Config::backtrackEnabled);
+    AddT(c, &y, w, @"Enabled", &Config::backtrackEnabled);
     AddS(c, &y, w, @"Time", &Config::backtrackTime, 0, 500);
     AppendCard(sv, c);
 }
@@ -705,8 +818,8 @@ static NSArray<NSString*>* Opts(int n, ...) {
 - (void)buildVisPage:(UIScrollView*)sv {
     CGFloat w = sv.bounds.size.width, y = 28;
     UIView* c = Card(@"VISUALS", w);
-    AddT(c, &y, w, @"Wallhack (settings only)", &Config::wallhack);
-    AddT(c, &y, w, @"No Culling (settings only)", &Config::noCulling);
+    AddT(c, &y, w, @"Wallhack", &Config::wallhack);
+    AddT(c, &y, w, @"No Culling", &Config::noCulling);
     AddT(c, &y, w, @"Box", &Config::espBox);
     AddT(c, &y, w, @"Health", &Config::espHealth);
     AddT(c, &y, w, @"Name", &Config::espName);
@@ -753,7 +866,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
     AppendCard(sv, c);
 
     y = 28; c = Card(@"FEATURES", w);
-    AddT(c, &y, w, @"Radar Hack (settings only)", &Config::radarHack);
+    AddT(c, &y, w, @"Radar Hack", &Config::radarHack);
     AddT(c, &y, w, @"Quick Switch", &Config::quickSwitch);
     AddT(c, &y, w, @"Super Toss", &Config::superToss);
     AddT(c, &y, w, @"Knife Bot", &Config::knifeBot);
@@ -860,7 +973,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
 - (void)buildInvPage:(UIScrollView*)sv {
     CGFloat w = sv.bounds.size.width, y = 28;
     UIView* c = Card(@"INVENTORY CHANGER", w);
-    AddT(c, &y, w, @"Skin Changer (settings only)", &Config::skinChanger);
+    AddT(c, &y, w, @"Skin Changer", &Config::skinChanger);
     AddF(c, &y, w, @"Weapon Skin ID", @"ak47_asiimov", Cfg().invWeaponId,
          sizeof(Cfg().invWeaponId), nullptr);
     AddB(c, &y, w, @"Save Weapon Skin Setting", ^{
@@ -946,6 +1059,8 @@ static NSArray<NSString*>* Opts(int n, ...) {
     for (UIScrollView* sv in _pages) [sv removeFromSuperview];
     [self buildPages];
     [self selectTab:previous];
+    RefreshFeatureSnapshots();
+    [self refreshStatus];
     ApplyUiSettings();
 }
 
@@ -961,6 +1076,12 @@ static NSArray<NSString*>* Opts(int n, ...) {
 }
 
 - (void)updateStatusWithText:(NSString*)text { _status.text = text; }
+
+- (void)refreshStatus {
+    if (!_status) return;
+    NSString* text = @(Features::StatusSummary().c_str());
+    if (![_status.text isEqualToString:text]) _status.text = text;
+}
 
 - (void)layoutSubviews {
     [super layoutSubviews];
@@ -984,6 +1105,8 @@ static NSArray<NSString*>* Opts(int n, ...) {
         page.contentOffset = CGPointMake(0, MIN(MAX(0, offsets[i].CGPointValue.y), maxY));
     }
     [self selectTab:selected];
+    RefreshFeatureSnapshots();
+    [self refreshStatus];
     _buildingLayout = NO;
 }
 
@@ -996,6 +1119,11 @@ static CGSize PanelSize(CGRect available) {
 
 static void ApplyUiSettings() {
     UIView* root = gWindow.rootViewController.view;
+    UIView* canvas = [root viewWithTag:97];
+    if (canvas) {
+        canvas.frame = root.bounds;
+        [(GWEspCanvas*)canvas reloadSnapshot];
+    }
     CFPanel* panel = (CFPanel*)[root viewWithTag:99];
     if (panel) {
         CGRect available = SafeBounds(root);
@@ -1052,6 +1180,10 @@ void gw::PresentMenu() {
         vc.view = root;
         gWindow.rootViewController = vc;
 
+        GWEspCanvas* canvas = [[GWEspCanvas alloc] initWithFrame:root.bounds];
+        canvas.tag = 97;
+        [root addSubview:canvas];
+
         CGSize size = PanelSize(SafeBounds(root));
         CFPanel* panel = [[CFPanel alloc] initWithFrame:CGRectMake(0, 0, size.width, size.height)];
         panel.tag = 99;
@@ -1071,6 +1203,16 @@ void gw::PresentMenu() {
         };
         [root addSubview:fab];
         ApplyUiSettings();
+        RefreshFeatureSnapshots();
+        [panel refreshStatus];
+        if (gCanvasTimer) { [gCanvasTimer invalidate]; gCanvasTimer = nil; }
+        __weak GWEspCanvas* weakCanvas = canvas;
+        __block unsigned statusTick = 0;
+        gCanvasTimer = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES
+                                                        block:^(NSTimer* t) {
+            [weakCanvas reloadSnapshot];
+            if ((++statusTick % 8u) == 0u) [weakPanel refreshStatus];
+        }];
 
         gWindow.hidden = NO;
         Log("[menu] presented");
@@ -1083,6 +1225,7 @@ void gw::DismissMenu() {
             [NSNotificationCenter.defaultCenter removeObserver:gSceneObserver];
             gSceneObserver = nil;
         }
+        if (gCanvasTimer) { [gCanvasTimer invalidate]; gCanvasTimer = nil; }
         [gWindow.rootViewController.view endEditing:YES];
         CFFab* fab = (CFFab*)[gWindow.rootViewController.view viewWithTag:98];
         fab.onTap = nil;

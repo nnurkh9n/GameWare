@@ -1,10 +1,10 @@
-// GWMain.mm - identity-gated core with a settings-only UIKit panel.
+// GWMain.mm - identity-gated core with a UIKit panel and feature engine.
 //
 // Startup order:
 //   1. constructor logs "[init] loaded"
 //   2. on the main queue, 2 s later: check image + app identity
-//   3. load local settings and request the UIKit panel
-// No lifecycle redirects or gameplay writes are installed in this slice.
+//   3. load local settings, start the IL2CPP feature engine, show the panel
+// No lifecycle redirects or raw code patches are installed.
 
 #import <Foundation/Foundation.h>
 
@@ -13,6 +13,7 @@
 #include "GWRuntime.hpp"
 #include "GWConfig.hpp"
 #include "GWMenu.hpp"
+#include "GWFeatures.hpp"
 
 using namespace gw;
 
@@ -31,8 +32,10 @@ static void Bootstrap() {
     }
 
     LoadConfig();
+    bool features = Features::Init();
+    if (features) Features::Start();
     PresentMenu();
-    Log("[init] core ready: hooks=disabled menu=settings-only");
+    Log("[init] core ready: features=%d menu=runtime", (int)features);
 }
 
 __attribute__((constructor))

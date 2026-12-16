@@ -2,8 +2,9 @@
 //
 // Field lists use X-macros so the Config struct, the persistence tables and
 // the UI bindings all come from one definition. Everything is off/conservative
-// by default. This slice stores settings only; no gameplay setting is consumed
-// by a runtime feature. FILL entries require separate build-specific resolution.
+// by default. Settings are consumed by the runtime feature engine in
+// GWFeatures.mm; FILL entries mark targets that still require build-specific
+// resolution and are reported as partial/unresolved until then.
 
 #pragma once
 

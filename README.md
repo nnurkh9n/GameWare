@@ -1,35 +1,87 @@
 # GameWare
 
-Minimal injected core for **CounterFlame 1.4.1 (build 7)**, bundle
+Injected core for **CounterFlame 1.4.1 (build 7)**, bundle
 `com.ScarletWork.CounterFlame`, iOS arm64, Unity IL2CPP metadata v31.
 
-## Current slice: identity + settings UI (no gameplay hooks)
+## Scope
 
-- `src/GWTarget.hpp` — candidate build-specific RVAs and field offsets retained
-  for later validation. They are not consumed by this settings-only slice.
+- `src/GWTarget.hpp` - candidate build-specific RVAs and field offsets retained
+  for later validation. The current build resolves gameplay types through the
+  runtime IL2CPP API instead of those RVAs.
 - `src/GWRuntime.*` - UnityFramework base lookup, bundle identity gate
   (`CounterFlame` + version `1.4.1` + build `7`), `os_log` breadcrumbs.
-- `src/GWHook.*` and `src/GWRegistry.*` — retained experimental sources,
+- `src/GWHook.*` and `src/GWRegistry.*` - retained experimental sources,
   excluded from the Makefile. No redirects are installed by the bootstrap.
-- `src/GWMain.mm` - constructor + 2 s delayed bootstrap on the main queue.
+- `src/GWMain.mm` - constructor + 2 s delayed bootstrap on the main queue;
+  loads config, starts the feature engine, presents the menu.
+- `src/GWIl2Cpp.*` - dynamic `dlsym` bridge to the `il2cpp_*` exports of
+  `UnityFramework`. Classes, methods and fields are resolved by name against
+  the live process; no Unity code is patched.
+- `src/GWFeatures.*` - runtime feature engine (main-queue `NSTimer` driven).
+  Every gameplay write lives here; the menu only reads `Esp`, `Logs`,
+  `Statuses`, `StatusSummary` and `FovCircleNorm` snapshots.
 - `src/GWConfig.*` - declarative settings catalog and local `NSUserDefaults`
   persistence; presets are separate from the current settings.
-- `src/GWMenu.*` - floating `GW` button and dark, purple-accent UIKit panel.
-  The button opens/closes the panel, can be moved/resized, and can be hidden
-  (long-press) or restored (triple-tap on the small dot). The panel scale and
-  button size are configurable and persisted. The overlay controller supports
-  both landscape orientations declared in the original IPA. UIKit sizes its
-  window; the overlay does not request rotation or set a game aspect ratio.
+- `src/GWMenu.*` - floating `GW` button and dark, purple-accent UIKit panel,
+  plus a non-interactive ESP/log canvas. The button opens/closes the panel,
+  can be moved/resized, and can be hidden (long-press) or restored
+  (triple-tap on the small dot). The panel scale and button size are
+  configurable and persisted. The overlay controller supports both landscape
+  orientations declared in the original IPA; UIKit owns the window geometry
+  and the overlay never requests rotation or changes the game aspect ratio.
   Narrow panels use scrollable tabs; wider panels retain the vertical sidebar.
-  The panel and floating button are constrained to the
-  current safe area and relaid out when bounds change.
-  The current `GW` text is a placeholder, not the requested logo monogram.
 
-The supplied catalog is present in the UI, including Rage, Legit, Visuals,
-Miscellaneous (including Radar Hack), Ambience/World, Inventory, and settings.
-This slice is explicitly **settings-only**: no gameplay toggles are wired to
-the game. Labels say so where appropriate; Radar Hack and other game-specific
-controls do not imply implementation. The UI does not change game state.
+## Feature status
+
+The full settings catalog is present in the UI (Rage, Legit, Visuals, Misc,
+Ambience/World, Inventory, Settings). Each enabled group reports an honest
+state in the panel footer: active, partial, or n/a. Unresolved targets are
+logged once to `os_log`. No feature is reported as active unless its runtime
+target actually resolved in the running game.
+
+Wired through reflected targets:
+
+- **Visuals**: wallhack outline (`TournamentWallHack.SetOnOutline/SetOff`),
+  no-culling (`PlayerController.SetOccluded(false)`), ESP snapshot drawn by
+  the overlay canvas (`PlayerController` list, `WorldToViewportPoint`,
+  `PlayerSkeleton.GetHeadBone`, `get_Health`, Photon `get_Team` /
+  `get_NickName`), team/enemy palette colors, max distance and refresh
+  interval.
+- **Aim**: aim assist, legit aimbot and rage aim target selection and camera
+  rotation via transform euler angles plus `PlayerLock.rotationX`; aim part,
+  gain, max degrees per tick, FOV, reaction delay, smoothing/humanize,
+  min-damage gates, recol and fire pulses (`ArmsController.Fire`,
+  `get_CanShoot`, `TryScope`).
+- **Triggerbot**: FOV/delay/chance/min-damage gates then fire pulses.
+- **Anti-aim**: pitch/yaw modes, offsets, spin/jitter, manual left/right,
+  free-stand and avoid-backstab approximations through camera euler angles.
+- **Movement/Misc**: bunnyhop convars and jump event, slow walk
+  (`ChangeSpeed` / `ResetConVars`), prevent AFK (`_afkTimer`), air duck
+  (`ToggleCrouch`), quick switch (`HudController.SelectBestAvailable`),
+  auto-accept matchmaking (`PremierAcceptView.get_Visible/Accept/SetAccepted`),
+  auto-buy (`BuyMenuView.get_IsOpened/RefreshItems/AutoBuy/Rebuy`), kill/death
+  chat messages (`ChatManager.Send`).
+- **Ambience**: night/fullbright/sky/sunlight color and intensity, camera
+  background color/clear flags, bloom, exposure and depth-of-field fields,
+  and removals for lighting/post-processing/shadows/particles.
+
+Partial or unresolved (logged once, shown as partial/n/a):
+
+- Rage extras (silent aim, rapid fire, tick-base, double-tap, peek/stop
+  helpers, weapon profiles, spread/history, kill delay), legit extras
+  (auto-wall, multi-point, smoke/flash checks, visible-only, weapon filter),
+  trigger extras (smoke/flash/wall checks, lethal-only).
+- Backtrack (no history buffer accessor), fog (no RenderSettings fog setters),
+  weather/lightning/wet surfaces/skybox presets/per-map ambience, radar hack,
+  inventory/skin changer, identity override, hit/kill sounds, super toss,
+  knife bot, auto grenade, combat event logs, tracer/hit-marker visuals,
+  anti-aim freeze/yaw-base/color options.
+- Many movement helpers (air strafe, jump bug, edge jump, fast ladder,
+  no-fall-damage, standalone quick stop) are not wired.
+
+Device runtime validation is not available in this environment. Host tests
+and a successful GitHub Actions build do not prove in-game behavior; verify
+on a device before trusting any feature.
 
 ## Build
 
@@ -72,7 +124,8 @@ Then re-sign and install. Expected log breadcrumbs:
 ```
 [GW] [init] loaded
 [GW] [identity] com.ScarletWork.CounterFlame 1.4.1 (7) matches=1 base=0x...
-[GW] [init] core ready: hooks=disabled menu=settings-only
+[GW] [feature] init il2cpp=1 missing=0 pc=1 gc=1 cam=1 move=1 arms=1
+[GW] [init] core ready: features=1 menu=runtime
 ```
 
 ## Verify on device
@@ -84,13 +137,15 @@ Then re-sign and install. Expected log breadcrumbs:
    app on the same device. UIKit geometry does not measure Unity rendering.
 3. Check all categories, preset save/load/delete, circle size, panel scale,
    hide/restore, and touches passing through empty overlay space.
-4. Rotate the device and background/foreground the app. Check menu placement
+4. Toggle individual features and watch the panel footer status and the
+   `[feature]` log lines; confirm unresolved entries stay n/a and do not
+   crash. Check that ESP boxes and the aim FOV circle line up with the game
+   view.
+5. Rotate the device and background/foreground the app. Check menu placement
    and confirm settings survive relaunch. Check `gw::DismissMenu()` teardown
    using a development harness; no user-facing unload control is provided.
 
 Historical baseline: revision `05bae08` built successfully as an arm64 dylib
 in [GitHub Actions run 49589987879](https://github.com/nnurkh9n/GameWare/actions/runs/49589987879).
-Foundation configuration tests and all 14 source-contract checks passed.
-Device runtime, the reported 9:16 distortion, rotation, and the loading-screen
-crash remain unverified. Host source-contract tests do not prove UI behavior;
-do not treat settings-only controls as live gameplay features.
+That baseline was the settings-only slice; the current feature engine was
+added afterwards and is unverified on a device.

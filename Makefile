@@ -14,6 +14,8 @@ LIBRARY_NAME = GameWare
 GameWare_FILES = \
 	src/GWRuntime.mm \
 	src/GWConfig.mm \
+	src/GWIl2Cpp.mm \
+	src/GWFeatures.mm \
 	src/GWMenu.mm \
 	src/GWMain.mm
 

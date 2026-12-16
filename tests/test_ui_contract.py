@@ -24,11 +24,39 @@ class UIContract(unittest.TestCase):
         self.assertIn("void gw::PresentMenu()", menu)
         self.assertIn("void gw::DismissMenu()", menu)
 
-    def test_menu_has_no_gameplay_writes_or_feature_engine(self):
+    def test_menu_has_no_direct_gameplay_writes(self):
         menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
-        for forbidden in ("Features::", "InstallRedirect(", "StorePtr(", "reinterpret_cast"):
+        for forbidden in ("InstallRedirect(", "StorePtr(", "reinterpret_cast"):
             self.assertNotIn(forbidden, menu)
-        self.assertIn("SETTINGS ONLY", menu)
+        self.assertNotIn("SETTINGS ONLY", menu)
+
+    def test_menu_only_reads_feature_bridge_snapshots(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        self.assertIn('#include "GWFeatures.hpp"', menu)
+        calls = set(re.findall(r'Features::(\w+)\s*\(', menu))
+        self.assertTrue(calls)
+        self.assertLessEqual(calls, {"Esp", "Logs", "Statuses", "StatusSummary", "FovCircleNorm"})
+
+    def test_feature_engine_is_wired_into_build_and_bootstrap(self):
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        main = (ROOT / "src/GWMain.mm").read_text(encoding="utf-8")
+        self.assertIn("src/GWIl2Cpp.mm", makefile)
+        self.assertIn("src/GWFeatures.mm", makefile)
+        self.assertIn('#include "GWFeatures.hpp"', main)
+        self.assertIn("Features::Init()", main)
+        self.assertIn("Features::Start()", main)
+
+    def test_feature_engine_consumes_config_catalog(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        config = (ROOT / "src/GWConfig.hpp").read_text(encoding="utf-8")
+        self.assertIn("TouchConfig", engine)
+        self.assertIn("CF_BOOL_FIELDS", engine)
+        self.assertIn("CF_FLOAT_FIELDS", engine)
+        self.assertIn("CF_INT_FIELDS", engine)
+        fields = set(re.findall(r'X\((\w+),\s*"', config))
+        self.assertIn("trigAutoStop", fields)
+        self.assertNotIn("cfg.triggerAutoStop", engine)
+        self.assertIn("cfg.trigAutoStop", engine)
 
     def test_persistence_has_bounded_terminated_strings(self):
         source = (ROOT / "src/GWConfig.mm").read_text(encoding="utf-8")
