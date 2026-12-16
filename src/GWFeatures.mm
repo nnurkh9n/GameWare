@@ -1386,7 +1386,7 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
         cfg.rageDoubleTapShots != 2 || cfg.rageDoubleTapCharge != 0)
         LogOnce(0x47471016, "[feature] rage subset partial: silent aim/rapid fire/tickbase unresolved");
     if (cfg.antiAimEnabled &&
-        (cfg.aaDisableOnFreeze || cfg.aaMouseReturn || cfg.aaYawBase != 0 || cfg.aaColor != 6))
+        (cfg.aaDisableOnFreeze || cfg.aaMouseReturn || cfg.aaColor != 6))
         LogOnce(0x47471025, "[feature] anti-aim subset partial: freeze/yaw-base/visual options limited");
     if (cfg.backtrackEnabled)
         LogOnce(0x47471017, "[feature] backtrack unresolved: no history buffer accessor");
