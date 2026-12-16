@@ -33,9 +33,9 @@ jobs:
 
       - name: Build
         run: |
-          set -e
+          set -eo pipefail
           make clean || true
-          make FINALPACKAGE=1
+          make FINALPACKAGE=1 2>&1 | tee build.log
 
       - name: Test settings and menu source contracts
         run: |
@@ -45,6 +45,14 @@ jobs:
             -o /tmp/gameware-config-tests
           /tmp/gameware-config-tests
           python3 -m unittest discover -s tests -p 'test_*.py' -v
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameWare-build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Show artifact
         run: find .theos -name "*.dylib" -exec file {} \;
