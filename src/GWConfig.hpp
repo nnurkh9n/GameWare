@@ -182,7 +182,12 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(invGloves,           "inv.gloves",        false) \
     X(uiVerbose,           "ui.verbose",        true) \
     X(uiDumpOnce,          "ui.dumponce",       true) \
-    X(fabHidden,           "fabHidden",         false)
+    X(fabHidden,           "fabHidden",         false) \
+    /* Streamer mode: conceal the overlay while the screen is captured */ \
+    X(streamerMode,        "stream.mode",       false) \
+    X(streamerHideEsp,     "stream.esp",        true) \
+    X(streamerHideMenu,    "stream.menu",       true) \
+    X(streamerHideFab,     "stream.fab",        true)
 
 #define CF_FLOAT_FIELDS(X) \
     X(aimFovPx,             "fov",              140.0f) /* resolvable */ \
@@ -281,7 +286,11 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(ambFullbrightColor,  "amb.fullbright.col", 7) /* FILL */ \
     X(ambSkyColor,         "amb.sky.col",       4) /* FILL */ \
     X(ambSunColor,         "amb.sun.col",       8) /* FILL */ \
-    X(ambFogColor,         "amb.fog.col",       7) /* FILL */
+    X(ambFogColor,         "amb.fog.col",       7) /* FILL */ \
+    /* Skin picker cursor (skinId / invWeaponId stay the applied truth) */ \
+    X(invCategory,          "inv.cat",           0) /* index into gw::skins::kCategories */ \
+    X(invWeaponSel,         "inv.weapon",        0) /* index inside the category */ \
+    X(invSkinSel,           "inv.skin",          -1) /* tile index, -1 = nothing picked */
 
 struct Config {
 #define CF_DECL_B(name, key, def) bool  name = def;

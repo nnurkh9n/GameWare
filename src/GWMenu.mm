@@ -10,6 +10,7 @@
 #include "GWConfig.hpp"
 #include "GWRuntime.hpp"
 #include "GWFeatures.hpp"
+#include "GWSkinCatalog.hpp"
 
 #import <QuartzCore/CAShapeLayer.h>
 
@@ -381,6 +382,9 @@ static NSArray<NSString*>* Opts(int n, ...) {
 
     RefreshFeatureSnapshots();
     const Config& cfg = Cfg();
+    // Streamer mode: while the screen is captured the canvas renders nothing,
+    // so a recording cannot pick up the ESP boxes, the FOV circle or the log.
+    if (cfg.streamerMode && gw::ScreenCaptured()) return;
 
     // Aim FOV circle.
     float fovNorm = gw::Features::FovCircleNorm();
@@ -546,6 +550,196 @@ static NSArray<NSString*>* Opts(int n, ...) {
     shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer*)b { return YES; }
 @end
 
+// ---------------------------------------------------------------- streamer mode
+// While the screen is captured (ReplayKit broadcast, recording, AirPlay mirror,
+// or a screenshot flash) the overlay is concealed with alpha, never `hidden`:
+// the panel keeps its own visibility state and nothing re-lays out. The game
+// window is never touched, so the landscape presentation stays as it was.
+
+static int gConcealedMask = 0;
+
+static void ApplyStreamerState() {
+    UIView* root = gWindow.rootViewController.view;
+    if (!root) return;
+    const Config& cfg = Cfg();
+    const bool capturing = cfg.streamerMode && ScreenCaptured();
+    int mask = 0;
+    if (capturing) {
+        if (cfg.streamerHideEsp)  mask |= 1;
+        if (cfg.streamerHideMenu) mask |= 2;
+        if (cfg.streamerHideFab)  mask |= 4;
+    }
+
+    UIView* canvas = [root viewWithTag:97];
+    UIView* panel  = [root viewWithTag:99];
+    CFFab*  fab    = (CFFab*)[root viewWithTag:98];
+
+    // Enforced on every tick, not only on transitions: ApplyUiSettings() may
+    // reset the fab alpha underneath a running capture.
+    if (canvas) {
+        if (mask & 1) canvas.alpha = 0.0;
+        else if (canvas.alpha == 0.0) canvas.alpha = 1.0;
+    }
+    if (panel) {
+        if (mask & 2) {
+            panel.alpha = 0.0;
+            panel.userInteractionEnabled = NO;
+        } else if (panel.alpha == 0.0) {
+            panel.alpha = 1.0;
+            panel.userInteractionEnabled = YES;
+        }
+    }
+    if (fab) {
+        if (mask & 4) {
+            fab.alpha = 0.0;
+            fab.userInteractionEnabled = NO;
+        } else if (fab.alpha == 0.0) {
+            fab.userInteractionEnabled = YES;
+            [fab applyHiddenState:Cfg().fabHidden];
+        }
+    }
+
+    if (mask == gConcealedMask) return;
+    const bool wasConcealed = gConcealedMask != 0;
+    gConcealedMask = mask;
+    if (mask) Log("[streamer] overlay concealed (mask=%d)", mask);
+    else if (wasConcealed) Log("[streamer] overlay restored");
+}
+
+// ---------------------------------------------------------------- skin picker
+// Previews come from a generated atlas packed into the dylib; the picker only
+// writes config, the feature engine owns what (if anything) is applied.
+
+static UIImage* SkinAtlasImage() {
+    static UIImage* atlas = nil;
+    if (atlas) return atlas;
+    NSData* data = [NSData dataWithBytes:skins::kAtlasJPEG length:skins::kAtlasJPEGLength];
+    atlas = [UIImage imageWithData:data];
+    if (!atlas) Log("[skins] atlas decode failed (%u bytes)", skins::kAtlasJPEGLength);
+    return atlas;
+}
+
+static UIImage* SkinTileImage(unsigned index) {
+    UIImage* atlas = SkinAtlasImage();
+    if (!atlas || !atlas.CGImage || index >= skins::kTileCount) return nil;
+    const unsigned cols = skins::kAtlasColumns;
+    CGRect cell = CGRectMake((CGFloat)(index % cols) * (CGFloat)skins::kAtlasCellW,
+                             (CGFloat)(index / cols) * (CGFloat)skins::kAtlasCellH,
+                             (CGFloat)skins::kAtlasCellW, (CGFloat)skins::kAtlasCellH);
+    CGImageRef tile = CGImageCreateWithImageInRect(atlas.CGImage, cell);
+    if (!tile) return nil;
+    UIImage* image = [UIImage imageWithCGImage:tile];
+    CGImageRelease(tile);
+    return image;
+}
+
+static const skins::Category& SelectedCategory() {
+    const int count = (int)skins::kCategoryCount;
+    const int index = MIN(MAX(Cfg().invCategory, 0), count - 1);
+    return skins::kCategories[index];
+}
+
+static int SelectedWeaponIndex(const skins::Category& category) {
+    return MIN(MAX(Cfg().invWeaponSel, 0), (int)category.count - 1);
+}
+
+static bool SkinIsApplied(const char* id) {
+    return (Cfg().skinId[0] && strcmp(Cfg().skinId, id) == 0) ||
+           (Cfg().invKnifeId[0] && strcmp(Cfg().invKnifeId, id) == 0) ||
+           (Cfg().invGlovesId[0] && strcmp(Cfg().invGlovesId, id) == 0);
+}
+
+static void ApplySkinPick(unsigned tile) {
+    if (tile >= skins::kTileCount) return;
+    const char* id = skins::kTiles[tile].id;
+    const char* category = SelectedCategory().label;
+    if (strcmp(category, "Knives") == 0) {
+        strncpy(Cfg().invKnifeId, id, sizeof(Cfg().invKnifeId) - 1);
+        Cfg().invKnifeId[sizeof(Cfg().invKnifeId) - 1] = 0;
+        Cfg().invKnife = true;
+    } else if (strcmp(category, "Gloves") == 0) {
+        strncpy(Cfg().invGlovesId, id, sizeof(Cfg().invGlovesId) - 1);
+        Cfg().invGlovesId[sizeof(Cfg().invGlovesId) - 1] = 0;
+        Cfg().invGloves = true;
+    } else {
+        strncpy(Cfg().invWeaponId, id, sizeof(Cfg().invWeaponId) - 1);
+        Cfg().invWeaponId[sizeof(Cfg().invWeaponId) - 1] = 0;
+        strncpy(Cfg().skinId, id, sizeof(Cfg().skinId) - 1);
+        Cfg().skinId[sizeof(Cfg().skinId) - 1] = 0;
+    }
+    Cfg().invSkinSel = (int)tile;
+    SaveConfig();
+    Log("[skins] picked %s (%s)", id, category);
+}
+
+static UIView* ChipsRow(CGFloat w, NSArray<NSString*>* titles, NSInteger selected,
+                        void (^onPick)(NSInteger)) {
+    const CGFloat pad = 10, gap = 6, height = 26;
+    UIFont* font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+    CGFloat x = pad, y = 6;
+    UIView* row = [[UIView alloc] initWithFrame:CGRectMake(0, 0, w, height + 12)];
+    for (NSUInteger i = 0; i < titles.count; ++i) {
+        NSString* title = titles[i];
+        CGFloat tw = ceil([title sizeWithAttributes:@{NSFontAttributeName: font}].width) + 16;
+        tw = MIN(tw, w - 2 * pad);
+        if (x > pad && x + tw + pad > w) { x = pad; y += height + gap; }
+        UIButton* b = [UIButton buttonWithType:UIButtonTypeSystem];
+        b.frame = CGRectMake(x, y, tw, height);
+        b.titleLabel.font = font;
+        b.layer.cornerRadius = height / 2;
+        const BOOL on = ((NSInteger)i == selected);
+        b.backgroundColor = on ? [Accent() colorWithAlphaComponent:0.32]
+                               : [UIColor colorWithWhite:1 alpha:0.07];
+        [b setTitle:title forState:UIControlStateNormal];
+        [b setTitleColor:on ? TextMain() : TextDim() forState:UIControlStateNormal];
+        NSInteger index = (NSInteger)i;
+        [b addAction:[UIAction actionWithHandler:^(UIAction* a) { if (onPick) onPick(index); }]
+            forControlEvents:UIControlEventTouchUpInside];
+        [row addSubview:b];
+        x += tw + gap;
+    }
+    CGRect frame = row.frame;
+    frame.size.height = y + height + 8;
+    row.frame = frame;
+    return row;
+}
+
+static UIView* SkinGridRow(CGFloat w, const skins::Weapon& weapon, void (^onPick)(unsigned)) {
+    const CGFloat pad = 8, gap = 6;
+    const int cols = w >= 460 ? 5 : w >= 380 ? 4 : 3;
+    const CGFloat cw = (w - 2 * pad - gap * (cols - 1)) / cols;
+    const CGFloat imgH = cw * 0.66f;
+    const CGFloat ch = imgH + 16.0f;
+    const NSInteger rows = ((NSInteger)weapon.count + cols - 1) / cols;
+    UIView* grid = [[UIView alloc] initWithFrame:
+        CGRectMake(0, 0, w, 8.0f + rows * (ch + gap) + 4.0f)];
+    for (unsigned i = 0; i < weapon.count; ++i) {
+        const unsigned tile = (unsigned)weapon.first + i;
+        const NSInteger col = (NSInteger)(i % cols), row = (NSInteger)(i / cols);
+        UIButton* b = [UIButton buttonWithType:UIButtonTypeCustom];
+        b.frame = CGRectMake(pad + col * (cw + gap), 8.0f + row * (ch + gap), cw, ch);
+        b.backgroundColor = [UIColor colorWithWhite:1 alpha:0.05];
+        b.layer.cornerRadius = 7;
+        b.layer.borderColor = Accent().CGColor;
+        b.layer.borderWidth = SkinIsApplied(skins::kTiles[tile].id) ? 1.5 : 0.0;
+        UIImageView* preview = [[UIImageView alloc] initWithImage:SkinTileImage(tile)];
+        preview.frame = CGRectMake(2, 2, cw - 4, imgH);
+        preview.contentMode = UIViewContentModeScaleAspectFit;
+        preview.userInteractionEnabled = NO;
+        [b addSubview:preview];
+        UILabel* caption = MakeLabel(@(skins::kTiles[tile].label), 8, TextDim(), UIFontWeightMedium);
+        caption.textAlignment = NSTextAlignmentCenter;
+        caption.frame = CGRectMake(2, imgH + 1, cw - 4, 13);
+        caption.adjustsFontSizeToFitWidth = YES;
+        caption.minimumScaleFactor = 0.7;
+        [b addSubview:caption];
+        [b addAction:[UIAction actionWithHandler:^(UIAction* a) { if (onPick) onPick(tile); }]
+            forControlEvents:UIControlEventTouchUpInside];
+        [grid addSubview:b];
+    }
+    return grid;
+}
+
 // ---------------------------------------------------------------- panel
 
 @interface CFPanel : UIView
@@ -563,6 +757,7 @@ static NSArray<NSString*>* Opts(int n, ...) {
 - (void)buildMiscPage:(UIScrollView*)page;
 - (void)buildAmbPage:(UIScrollView*)page;
 - (void)buildInvPage:(UIScrollView*)page;
+- (void)rebuildInvPage;
 - (void)buildCfgPage:(UIScrollView*)page;
 @end
 
@@ -970,10 +1165,65 @@ static NSArray<NSString*>* Opts(int n, ...) {
     AppendCard(sv, c);
 }
 
+- (void)rebuildInvPage {
+    if (!_pages || _pages.count <= 5) return;
+    UIScrollView* sv = _pages[5];
+    for (UIView* v in sv.subviews) [v removeFromSuperview];
+    sv.contentSize = CGSizeMake(sv.bounds.size.width, 0);
+    [self buildInvPage:sv];
+}
+
 - (void)buildInvPage:(UIScrollView*)sv {
     CGFloat w = sv.bounds.size.width, y = 28;
+    __weak CFPanel* weakSelf = self;
+
     UIView* c = Card(@"INVENTORY CHANGER", w);
     AddT(c, &y, w, @"Skin Changer", &Config::skinChanger);
+    AddT(c, &y, w, @"StatTrack", &Config::invStattrack);
+    AddT(c, &y, w, @"Stickers", &Config::invStickers);
+    AddT(c, &y, w, @"Graffiti", &Config::invGraffiti);
+    AddT(c, &y, w, @"Knife", &Config::invKnife);
+    AddT(c, &y, w, @"Gloves", &Config::invGloves);
+    AppendCard(sv, c);
+
+    y = 28; c = Card(@"CATEGORY", w);
+    NSMutableArray<NSString*>* categories = [NSMutableArray array];
+    for (unsigned i = 0; i < skins::kCategoryCount; ++i)
+        [categories addObject:@(skins::kCategories[i].label)];
+    NSInteger activeCategory = MIN(MAX(Cfg().invCategory, 0), (NSInteger)skins::kCategoryCount - 1);
+    AppendRow(c, ChipsRow(w, categories, activeCategory, ^(NSInteger index) {
+        Cfg().invCategory = (int)index;
+        Cfg().invWeaponSel = 0;
+        Cfg().invSkinSel = -1;
+        SaveConfig();
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf rebuildInvPage]; });
+    }), &y, w);
+    AppendCard(sv, c);
+
+    const skins::Category& category = SelectedCategory();
+    y = 28; c = Card(@"WEAPON", w);
+    NSMutableArray<NSString*>* weapons = [NSMutableArray array];
+    for (unsigned i = 0; i < category.count; ++i) {
+        const skins::Weapon& entry = skins::kWeapons[category.first + i];
+        [weapons addObject:[NSString stringWithFormat:@"%s  %u", entry.label, entry.count]];
+    }
+    AppendRow(c, ChipsRow(w, weapons, SelectedWeaponIndex(category), ^(NSInteger index) {
+        Cfg().invWeaponSel = (int)index;
+        Cfg().invSkinSel = -1;
+        SaveConfig();
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf rebuildInvPage]; });
+    }), &y, w);
+    AppendCard(sv, c);
+
+    const skins::Weapon& weapon = skins::kWeapons[category.first + SelectedWeaponIndex(category)];
+    y = 28; c = Card([NSString stringWithFormat:@"%s - %u SKINS", weapon.label, weapon.count], w);
+    AppendRow(c, SkinGridRow(w, weapon, ^(unsigned tile) {
+        ApplySkinPick(tile);
+        dispatch_async(dispatch_get_main_queue(), ^{ [weakSelf rebuildInvPage]; });
+    }), &y, w);
+    AppendCard(sv, c);
+
+    y = 28; c = Card(@"ADVANCED", w);
     AddF(c, &y, w, @"Weapon Skin ID", @"ak47_asiimov", Cfg().invWeaponId,
          sizeof(Cfg().invWeaponId), nullptr);
     AddB(c, &y, w, @"Save Weapon Skin Setting", ^{
@@ -981,13 +1231,8 @@ static NSArray<NSString*>* Opts(int n, ...) {
         Cfg().skinId[sizeof(Cfg().skinId) - 1] = 0;
         SaveConfig();
     });
-    AddT(c, &y, w, @"StatTrack", &Config::invStattrack);
-    AddT(c, &y, w, @"Stickers", &Config::invStickers);
-    AddT(c, &y, w, @"Graffiti", &Config::invGraffiti);
-    AddT(c, &y, w, @"Knife", &Config::invKnife);
     AddF(c, &y, w, @"Knife Skin ID", @"knife_default", Cfg().invKnifeId,
          sizeof(Cfg().invKnifeId), nullptr);
-    AddT(c, &y, w, @"Gloves", &Config::invGloves);
     AddF(c, &y, w, @"Gloves Skin ID", @"ctgloves", Cfg().invGlovesId,
          sizeof(Cfg().invGlovesId), nullptr);
     AppendCard(sv, c);
@@ -1024,6 +1269,16 @@ static NSArray<NSString*>* Opts(int n, ...) {
     _cfgList.numberOfLines = 2;
     [c addSubview:_cfgList];
     y += 48; c.frame = CGRectMake(0, 0, w, y + 4);
+    AppendCard(sv, c);
+
+    y = 28; c = Card(@"STREAMER MODE", w);
+    AddT(c, &y, w, @"Hide While Captured", &Config::streamerMode, ^(bool on) {
+        gConcealedMask = 0;
+        ApplyStreamerState();
+    });
+    AddT(c, &y, w, @"Hide ESP + Log", &Config::streamerHideEsp);
+    AddT(c, &y, w, @"Hide Menu", &Config::streamerHideMenu);
+    AddT(c, &y, w, @"Hide Circle", &Config::streamerHideFab);
     AppendCard(sv, c);
 
     y = 28; c = Card(@"UI / RUNTIME", w);
@@ -1206,10 +1461,12 @@ void gw::PresentMenu() {
         RefreshFeatureSnapshots();
         [panel refreshStatus];
         if (gCanvasTimer) { [gCanvasTimer invalidate]; gCanvasTimer = nil; }
+        gConcealedMask = 0;
         __weak GWEspCanvas* weakCanvas = canvas;
         __block unsigned statusTick = 0;
         gCanvasTimer = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES
                                                         block:^(NSTimer* t) {
+            ApplyStreamerState();
             [weakCanvas reloadSnapshot];
             if ((++statusTick % 8u) == 0u) [weakPanel refreshStatus];
         }];

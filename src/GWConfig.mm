@@ -100,6 +100,11 @@ static void ReadFrom(NSDictionary* d) {
     }
     c.fabSize = std::clamp(c.fabSize, 40, 110);
     c.menuScale = std::clamp(c.menuScale, 0.65f, 1.25f);
+    // The skin picker re-clamps these against the generated catalog; the caps
+    // here only keep stale presets from pointing outside any table.
+    c.invCategory  = std::clamp(c.invCategory, 0, 7);
+    c.invWeaponSel = std::clamp(c.invWeaponSel, 0, 63);
+    c.invSkinSel   = std::clamp(c.invSkinSel, -1, 511);
 }
 
 void LoadConfig() {

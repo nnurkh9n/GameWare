@@ -19,6 +19,11 @@ bool IdentityMatches();
 void Log(const char* fmt, ...) __attribute__((format(printf, 1, 2)));
 void LogOnce(int key, const char* fmt, ...) __attribute__((format(printf, 2, 3)));
 
+// True while the main screen is being recorded, streamed or mirrored, and for a
+// short window after a manual screenshot. Polled (no layout or orientation
+// changes), installed lazily the first time it is asked.
+bool ScreenCaptured();
+
 // UnityEngine.Object keeps its native pointer at +0x10; null means destroyed.
 inline bool Alive(void* obj) {
     return obj && *reinterpret_cast<void**>(reinterpret_cast<char*>(obj) + 0x10) != nullptr;

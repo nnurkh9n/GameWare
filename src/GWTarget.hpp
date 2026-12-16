@@ -1,12 +1,18 @@
 // GWTarget.hpp - build-specific data, single source of truth.
 //
-// Target : CounterFlame 1.4.1 (build 7), bundle com.ScarletWork.CounterFlame
+// Target : CounterFlame 1.5 (build 8), bundle com.ScarletWork.CounterFlame
 // Runtime: Unity IL2CPP, metadata v31, thin arm64, UnityFramework image
-// Evidence: decrypted App Store ipa + Il2CppDumper 6.7.46 dump (metadata v31).
+// Evidence: decrypted App Store ipa + Il2CppDumper dump (metadata v31).
 //
-// Every address is an RVA/file offset inside UnityFramework (__TEXT starts at
-// vmaddr 0, so RVA == file offset). Runtime address = UnityFramework base + RVA.
-// Valid for this build only; a new build needs a new dump and a new table.
+// The dylib resolves every gameplay type at run time through the il2cpp_*
+// exports (see GWIl2Cpp.mm), so only the identity strings below gate a build.
+// The RVA table further down is kept for the parked inline-hook path
+// (GWHook.mm / GWRegistry.mm); those sources are not part of the build, and
+// their offsets belong to build 7.
+//
+// Build 8 evidence: 12579 types vs 11877 in build 7. Every class and member the
+// feature engine resolves survived the update with the same namespace; the
+// churn is content (weapons, charms, touched private fields).
 
 #pragma once
 
@@ -16,20 +22,18 @@ namespace gw {
 
 struct Target {
     static constexpr const char* kTitle          = "CounterFlame";
-    static constexpr const char* kVersion        = "1.4.1";
-    static constexpr const char* kBuildNumber    = "7";
+    static constexpr const char* kVersion        = "1.5";
+    static constexpr const char* kBuildNumber    = "8";
     static constexpr const char* kImage          = "UnityFramework";
     static constexpr uint32_t    kMetadataVersion = 31;
 
-    // ---- lifecycle methods redirected by the registry -------------------
+    // ---- parked: build 7 RVAs, GWHook/GWRegistry are not compiled ---------
     static constexpr uintptr_t PlayerController_Awake    = 0x163615C;
     static constexpr uintptr_t PlayerAiming_Start        = 0x16E7F60;
     static constexpr uintptr_t PlayerCulling_OnEnable    = 0x162D528;
     static constexpr uintptr_t PlayerCulling_OnDisable   = 0x162D60C;
     static constexpr uintptr_t PlayerHull_OnEnable       = 0x15536A8;
     static constexpr uintptr_t PlayerHull_OnDisable      = 0x155386C;
-
-    // ---- engine methods / fields for later slices ------------------------
     static constexpr uintptr_t PlayerController_ApplyRenderVis = 0x163C060;
     static constexpr uintptr_t PlayerController_get_Health     = 0x1634EE0;
     static constexpr uintptr_t PlayerController_get_Player     = 0x1634ED0;
@@ -51,7 +55,7 @@ struct Target {
     static constexpr uintptr_t BoxCollider_get_size            = 0x2D96ECC;
     static constexpr uintptr_t PhotonView_get_IsMine           = 0x266A290;
 
-    // ---- field offsets (bytes, from the same dump) ----------------------
+    // ---- parked: build 7 field offsets, unused by the compiled sources ----
     struct Off {
         static constexpr unsigned Object_cachedPtr          = 0x10;
         static constexpr unsigned String_length             = 0x10;

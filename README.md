@@ -64,6 +64,19 @@ Wired through reflected targets:
 - **Ambience**: night/fullbright/sky/sunlight color and intensity, camera
   background color/clear flags, bloom, exposure and depth-of-field fields,
   and removals for lighting/post-processing/shadows/particles.
+- **Inventory / skins**: the held weapon (or knife) viewmodel skin is applied
+  locally through `ArmsController.SetSkin(string, StatTrak)`; the picker walks
+  a generated catalog (8 categories, 46 weapons, 362 tiles) and shows previews
+  sliced from an atlas compiled into the dylib, so no game memory is read for
+  the UI. StatTrack, stickers, graffiti and gloves still need a server-side
+  path and stay unresolved.
+- **Streamer mode** (Settings page): while the main screen is captured — a
+  ReplayKit broadcast, a recording, an AirPlay mirror, or the 750 ms window
+  after a manual screenshot — the ESP canvas, menu and floating button are
+  concealed with `alpha = 0` plus `userInteractionEnabled = NO`. `hidden` is
+  never toggled, so each element's own visibility state survives the capture,
+  and the game window is untouched: the landscape presentation and aspect
+  ratio do not change.
 
 Partial or unresolved (logged once, shown as partial/n/a):
 
@@ -73,7 +86,8 @@ Partial or unresolved (logged once, shown as partial/n/a):
   trigger extras (smoke/flash/wall checks, lethal-only).
 - Backtrack (no history buffer accessor), fog (no RenderSettings fog setters),
   weather/lightning/wet surfaces/skybox presets/per-map ambience, radar hack,
-  inventory/skin changer, identity override, hit/kill sounds, super toss,
+  inventory extras (StatTrack, stickers, graffiti, gloves), identity override,
+  hit/kill sounds, super toss,
   knife bot, auto grenade, combat event logs, tracer/hit-marker visuals,
   anti-aim freeze/yaw-base/color options.
 - Many movement helpers (air strafe, jump bug, edge jump, fast ladder,

@@ -101,6 +101,7 @@ struct ModState {
     bool miscWorked = false;
     bool chatWorked = false;
     bool ambWorked = false;
+    bool skinResolved = false;
 };
 
 ModState gMod;
@@ -1340,9 +1341,6 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
 
     if (cfg.radarHack)
         LogOnce(0x47471010, "[feature] radarHack unresolved: no validated radar display hook");
-    if (cfg.skinChanger || cfg.invStattrack || cfg.invStickers || cfg.invGraffiti ||
-        cfg.invKnife || cfg.invGloves)
-        LogOnce(0x47471011, "[feature] inventory/skin changer unresolved: skin loader is async private callback");
     if (cfg.overrideName || cfg.clanTag || cfg.tagAnimation)
         LogOnce(0x47471012, "[feature] identity override unresolved: no validated profile write path");
     if (cfg.hitSound || cfg.killSound)
@@ -1377,6 +1375,90 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
     if (cfg.tracerLocalColor != 3 || cfg.tracerEnemyColor != 0 ||
         cfg.tracerTeamColor != 4 || cfg.hitMarkerColor != 8)
         LogOnce(0x47471026, "[feature] tracer/hit-marker visuals unresolved: no validated effect spawner");
+}
+
+// ---- inventory / skins ---------------------------------------------------
+//
+// Build 8 exposes one local entry for a skin: ArmsController.SetSkin(string
+// skin, StatTrak stattrak). It loads the material for the held weapon and
+// applies it to the viewmodel; anything that needs the server (the PunRPC
+// path in WeaponMaterialManager) is out of scope and left alone.
+
+void* gSkinArms = nullptr;
+void* gSkinWeapon = nullptr;
+std::string gSkinId;
+
+void* NewStatTrak(bool enable, int kills) {
+    static void* cls = nullptr;
+    if (!cls) cls = UClass("", "StatTrak");
+    if (!cls) return nullptr;
+    void* obj = il2::NewObject(cls);
+    if (!obj) return nullptr;
+    void* ctor = Method(cls, ".ctor", 2);
+    if (ctor) {
+        bool on = enable;
+        int count = kills;
+        void* args[] = {&on, &count};
+        bool ok = false;
+        il2::InvokeRaw(ctor, obj, args, &ok);
+    }
+    return obj;
+}
+
+void ApplyInventory(const Ctx& c, const Config& cfg) {
+    const bool wantSkin  = cfg.skinChanger && cfg.skinId[0];
+    const bool wantKnife = cfg.invKnife && cfg.invKnifeId[0];
+    if (!wantSkin && !wantKnife) {
+        gSkinArms = nullptr;
+        gSkinWeapon = nullptr;
+        gSkinId.clear();
+        if (cfg.invStattrack || cfg.invStickers || cfg.invGraffiti || cfg.invGloves)
+            LogOnce(0x47471027, "[feature] inventory subset unresolved: stattrack/stickers/graffiti/gloves need a validated write path");
+        return;
+    }
+
+    void* arms = LocalArms(c.localPc);
+    if (!arms) return;
+    void* weapon = CallObj0(arms, "get_CurrentController");
+    if (!Alive(weapon)) weapon = nullptr;
+
+    bool ok = false;
+    const bool knife = CallBoolM(arms, "get_isKnife", &ok);
+    const char* want = nullptr;
+    if (knife && wantKnife) want = cfg.invKnifeId;
+    else if (wantSkin) want = cfg.skinId;
+    if (!want) return;
+    if (gSkinArms == arms && gSkinWeapon == weapon && gSkinId == want) return;
+
+    void* m = MethodOf(arms, "SetSkin", 2);
+    if (!m) {
+        LogOnce(0x47471028, "[feature] ArmsController.SetSkin(string, StatTrak) not resolved");
+        return;
+    }
+
+    uint32_t stattrakRoot = 0;
+    void* stattrak = nullptr;
+    if (cfg.invStattrack) {
+        stattrak = NewStatTrak(true, 0);
+        if (stattrak) stattrakRoot = il2::Root(stattrak);
+    }
+    void* skin = il2::NewString(want);
+    if (!skin) return;
+    void* args[] = {skin, stattrak};
+    bool invoked = false;
+    il2::InvokeRaw(m, arms, args, &invoked);
+    if (stattrakRoot) il2::Unroot(stattrakRoot);
+
+    gSkinArms = arms;
+    gSkinWeapon = weapon;
+    gSkinId = want;
+    if (invoked) {
+        gMod.skinResolved = true;
+        AddLogPalette(cfg.colorTeam, "skin -> %s", want);
+        Log("[feature] skin applied: %s (knife=%d)", want, (int)knife);
+    } else {
+        LogOnce(0x47471029, "[feature] ArmsController.SetSkin threw for %s", want);
+    }
 }
 
 // ---- ambience ------------------------------------------------------------
@@ -1996,6 +2078,7 @@ void Features::Tick() {
     ApplyAntiAim(c, cfg);
     ApplyMovement(c, cfg);
     ApplyMisc(c, cfg);
+    ApplyInventory(c, cfg);
     ApplyAmbience(c, cfg);
 }
 
@@ -2031,8 +2114,10 @@ std::vector<FeatureStatus> Features::Statuses() {
     add("ChatSay", StateForGroup(c.killSay || c.deathSay,
                                  gRT.chatCls != nullptr && gRT.photonNetCls != nullptr && il, false));
     add("Identity", StateForGroup(c.overrideName || c.clanTag || c.tagAnimation, false, false));
-    add("Inventory", StateForGroup(c.skinChanger || c.invStattrack || c.invStickers ||
-                                   c.invGraffiti || c.invKnife || c.invGloves, false, false));
+    const bool invOn = c.skinChanger || c.invStattrack || c.invStickers ||
+                       c.invGraffiti || c.invKnife || c.invGloves;
+    const bool invExtras = c.invStattrack || c.invStickers || c.invGraffiti || c.invGloves;
+    add("Inventory", StateForGroup(invOn, gMod.skinResolved && il, invExtras));
     bool ambOn = AnyAmbOn(c);
     bool ambSup = SupportedAmbOn(c);
     add("Ambience", StateForGroup(ambOn, ambSup && gRT.cameraCls != nullptr && il, true));

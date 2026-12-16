@@ -130,6 +130,90 @@ class UIContract(unittest.TestCase):
         self.assertIn("ClampToSafeBounds(f, self.superview)", menu)
         self.assertIn("[fab applyHiddenState:Cfg().fabHidden]", menu)
 
+    def test_streamer_mode_conceals_with_alpha_never_hidden(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        config = (ROOT / "src/GWConfig.hpp").read_text(encoding="utf-8")
+        runtime = (ROOT / "src/GWRuntime.hpp").read_text(encoding="utf-8")
+        self.assertIn("bool ScreenCaptured();", runtime)
+        for key in ("streamerMode", "streamerHideEsp", "streamerHideMenu", "streamerHideFab"):
+            self.assertIn('X(%s,' % key, config)
+        self.assertNotIn("streamerHideGame", config)
+        body = _function_body(menu, "static void ApplyStreamerState()")
+        # `hidden` is the panel's own state; concealment must not fight it.
+        self.assertNotIn(".hidden =", body)
+        self.assertIn("alpha = 0.0", body)
+        self.assertIn("ScreenCaptured()", body)
+        self.assertIn("viewWithTag:97", body)
+        self.assertIn("viewWithTag:99", body)
+
+    def test_streamer_mode_is_applied_every_canvas_tick(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        timer = _function_body(menu, "gCanvasTimer = [NSTimer scheduledTimerWithTimeInterval")
+        self.assertIn("ApplyStreamerState();", timer)
+        self.assertIn("gConcealedMask = 0;", menu)
+
+    def test_skin_picker_drives_the_catalog_not_game_memory(self):
+        menu = (ROOT / "src/GWMenu.mm").read_text(encoding="utf-8")
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        self.assertIn('#include "GWSkinCatalog.hpp"', menu)
+        for symbol in ("SkinTileImage", "ChipsRow", "SkinGridRow", "ApplySkinPick"):
+            self.assertIn(symbol, menu)
+        self.assertIn("CGImageCreateWithImageInRect", menu)
+        self.assertIn("src/GWSkinCatalogGenerated.mm", makefile)
+        self.assertIn("src/GWSkinAtlas.mm", makefile)
+
+    def test_generated_skin_catalog_matches_the_atlas_and_categories(self):
+        generated = (ROOT / "src/GWSkinCatalogGenerated.mm").read_text(encoding="utf-8")
+        atlas = (ROOT / "src/GWSkinAtlas.mm").read_text(encoding="utf-8")
+        header = (ROOT / "src/GWSkinCatalog.hpp").read_text(encoding="utf-8")
+        tiles = int(re.search(r"kTileCount = (\d+);", generated).group(1))
+        weapons = int(re.search(r"kWeaponCount = (\d+);", generated).group(1))
+        categories = int(re.search(r"kCategoryCount = (\d+);", generated).group(1))
+        length = int(re.search(r"kAtlasJPEGLength = (\d+);", atlas).group(1))
+        self.assertGreater(tiles, 200)
+        self.assertEqual(categories, 8)
+
+        cats = _initializer_block(generated, "kCategories")
+        cat_rows = re.findall(r'\{ "([^"]+)", (\d+), (\d+) \}', cats)
+        self.assertEqual(len(cat_rows), categories)
+        self.assertLessEqual(max(int(f) + int(c) for _, f, c in cat_rows), weapons)
+
+        wpns = _initializer_block(generated, "kWeapons")
+        wpn_rows = re.findall(r'\{ "([^"]+)", (\d+), (\d+) \}', wpns)
+        self.assertEqual(len(wpn_rows), weapons)
+        spans = [(int(f), int(f) + int(c)) for _, f, c in wpn_rows]
+        self.assertEqual(sum(int(c) for _, _, c in wpn_rows), tiles)
+        ordered = sorted(spans)
+        self.assertEqual(ordered[0][0], 0)
+        for left, right in zip(ordered, ordered[1:]):
+            self.assertEqual(left[1], right[0])
+
+        self.assertIn("kAtlasColumns = 16", header)
+        self.assertIn("kAtlasCellW = 96", header)
+        self.assertIn("kAtlasCellH = 72", header)
+        self.assertGreater(atlas.count("0x"), length // 2)
+
+
+def _initializer_block(source: str, name: str) -> str:
+    """Return the text of `const ... name[] = { ... };` including braces' contents."""
+    start = source.index("%s[] = {" % name)
+    return source[start:source.index("};", start)]
+
+
+def _function_body(source: str, opener: str) -> str:
+    """Return the text of the brace-delimited block that starts at `opener`."""
+    start = source.index(opener)
+    brace = source.index("{", start)
+    depth = 0
+    for i in range(brace, len(source)):
+        if source[i] == "{":
+            depth += 1
+        elif source[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return source[brace:i + 1]
+    raise AssertionError("unbalanced block for %r" % opener)
+
 
 if __name__ == "__main__":
     unittest.main()
