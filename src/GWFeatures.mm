@@ -25,7 +25,6 @@ using namespace il2;
 
 constexpr float kPi = 3.14159265358979323846f;
 constexpr float kRadToDeg = 180.0f / kPi;
-constexpr float kDegToRad = kPi / 180.0f;
 
 // ---- cached runtime lookup ----------------------------------------------
 
@@ -202,13 +201,6 @@ std::string CallString(void* obj, const char* name) {
     return Il2String(s);
 }
 
-std::string FieldString(void* obj, const char* name) {
-    if (!obj) return std::string();
-    void* s = nullptr;
-    if (!GetField<void*>(obj, name, s)) return std::string();
-    return Il2String(s);
-}
-
 void* FieldObj(void* obj, const char* name) {
     if (!obj) return nullptr;
     void* v = nullptr;
@@ -221,12 +213,6 @@ bool FieldBool(void* obj, const char* name, bool fallback = false) {
     if (!obj) return fallback;
     if (!GetField<bool>(obj, name, v)) return fallback;
     return v;
-}
-
-bool FieldFloat(void* obj, const char* name, float& out) {
-    out = 0.0f;
-    if (!obj) return false;
-    return GetField<float>(obj, name, out);
 }
 
 bool SetFloatField(void* obj, const char* name, float v) {
@@ -259,7 +245,6 @@ bool SetTransformEuler(void* transform, const Vector3& euler) {
     return ok;
 }
 
-Vector3 Add(const Vector3& a, const Vector3& b) { return Vector3{a.x + b.x, a.y + b.y, a.z + b.z}; }
 Vector3 Sub(const Vector3& a, const Vector3& b) { return Vector3{a.x - b.x, a.y - b.y, a.z - b.z}; }
 
 float Len(const Vector3& v) { return sqrtf(v.x * v.x + v.y * v.y + v.z * v.z); }
@@ -273,13 +258,6 @@ float NormDeg(float a) {
 float ClampF(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
 
 std::chrono::steady_clock::time_point Now() { return std::chrono::steady_clock::now(); }
-
-float SecondsSince(std::chrono::steady_clock::time_point& t) {
-    auto now = Now();
-    float dt = std::chrono::duration<float>(now - t).count();
-    t = now;
-    return dt;
-}
 
 // ---- reflection helpers --------------------------------------------------
 
