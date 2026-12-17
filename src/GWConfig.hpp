@@ -107,8 +107,8 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     /* Legit / BACKTRACK */ \
     X(backtrackEnabled,    "bt.on",             false) /* FILL */ \
     /* Misc / MOVEMENT */ \
-    X(bunnyHop,            "mov.bhop",          false) /* FILL */ \
-    X(airStrafe,           "mov.strafe",        false) /* FILL */ \
+    X(bunnyHop,            "mov.bhop",          false) \
+    X(airStrafe,           "mov.strafe",        false) \
     X(strafeAvoidCollision,"mov.strafe.coll",   false) /* FILL */ \
     X(strafeViewAngles,    "mov.strafe.angles", false) /* FILL */ \
     X(strafeMovementKeys,  "mov.strafe.keys",   false) /* FILL */ \
@@ -119,13 +119,13 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(strafeBot,           "mov.strafebot",     false) /* FILL */ \
     X(jumpBug,             "mov.jumpbug",       false) /* FILL */ \
     X(jumpBugOnLanding,    "mov.jumpbug.land",  false) /* FILL */ \
-    X(noFallDamage,        "mov.nofall",        false) /* FILL */ \
+    X(noFallDamage,        "mov.nofall",        false) \
     X(standaloneQuickStop, "mov.quickstop",     false) /* FILL */ \
     X(strafeAssist,        "mov.strafeassist",  false) /* FILL */ \
     X(edgeJump,            "mov.edgejump",      false) /* FILL */ \
     X(slowWalk,            "mov.slowwalk",      false) /* FILL */ \
     X(slowWalkRandomize,   "mov.slowwalk.rand", false) /* FILL */ \
-    X(fastLadder,          "mov.ladder",        false) /* FILL */ \
+    X(fastLadder,          "mov.ladder",        false) \
     X(airDuck,             "mov.airduck",       false) /* FILL */ \
     /* Misc / FEATURES */ \
     X(quickSwitch,         "feat.quickswitch",  false) /* FILL */ \

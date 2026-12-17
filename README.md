@@ -61,6 +61,15 @@ Wired through reflected targets:
   auto-accept matchmaking (`PremierAcceptView.get_Visible/Accept/SetAccepted`),
   auto-buy (`BuyMenuView.get_IsOpened/RefreshItems/AutoBuy/Rebuy`), kill/death
   chat messages (`ChatManager.Send`).
+- **Movement tuning**: `PlayerMovement._movement` is the live
+  `SourceMovementTuning` object, so `Bunny hop` raises
+  `BunnyJumpMaxSpeedFactor` to 1 (no speed lost on jump), `Air strafe` scales
+  `AirAccelerate`/`AirWishSpeedCap`, and `Fast ladder` doubles
+  `LadderClimbSpeed`. Every field is captured first and restored when the
+  options go off. `No fall damage` caps the vertical speed of
+  `PlayerMovement._core.Velocity` at 550 units/s, below this build's
+  `MaxSafeFallSpeed` of 580, so the landing never reaches the damage
+  threshold.
 - **Ambience**: night/fullbright/sky/sunlight color and intensity, camera
   background color/clear flags, bloom, exposure and depth-of-field fields,
   and removals for lighting/post-processing/shadows/particles.
@@ -112,8 +121,8 @@ Partial or unresolved (logged once, shown as partial/n/a):
   hit/kill sounds, super toss,
   knife bot, auto grenade, combat event logs, tracer/hit-marker visuals,
   anti-aim freeze/yaw-base/color options.
-- Many movement helpers (air strafe, jump bug, edge jump, fast ladder,
-  no-fall-damage, standalone quick stop) are not wired.
+- Many movement helpers (jump bug, edge jump, strafe view-angle/movement-key
+  helpers, sub-tick strafe, strafe bot, stand-alone quick stop) are not wired.
 
 Device runtime validation is not available in this environment. Host tests
 and a successful GitHub Actions build do not prove in-game behavior; verify

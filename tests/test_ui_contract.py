@@ -171,6 +171,20 @@ class UIContract(unittest.TestCase):
         self.assertIn("ApplyFog(cfg);", engine)
         self.assertNotIn("fog ambience unresolved: RenderSettings fog has no setters", engine)
 
+    def test_movement_tuning_scales_source_fields_and_restores(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('FieldObj(mv, "_movement")', engine)
+        for field in ('"BunnyJumpMaxSpeedFactor"', '"AirAccelerate"',
+                      '"AirWishSpeedCap"', '"LadderClimbSpeed"'):
+            self.assertIn(field, engine)
+        self.assertIn("void RestoreTuning(void* tune)", engine)
+        self.assertIn("ApplyTuning(mv, cfg);", engine)
+        self.assertIn("ClampFallVelocity(mv)", engine)
+        self.assertIn('FieldObj(mv, "_core")', engine)
+        self.assertIn('"Velocity", v', engine)
+        self.assertNotIn("noFallDamage unresolved", engine)
+        self.assertNotIn("fastLadder unresolved", engine)
+
     def test_smoke_and_flash_checks_ask_the_grenade_manager(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
         self.assertIn('UClass("ScarletWork.Game.Grenades", "GrenadeManager")', engine)

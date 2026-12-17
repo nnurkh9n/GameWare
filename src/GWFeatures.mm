@@ -1311,6 +1311,90 @@ void ApplyAntiAim(const Ctx& c, const Config& cfg) {
 
 // ---- movement / misc -----------------------------------------------------
 
+// ---- movement tuning -----------------------------------------------------
+//
+// PlayerMovement keeps a SourceMovementTuning instance (_movement) whose
+// public fields are the live Source parameters, and a SourceGameMovement
+// (_core) that integrates velocity. Scaling those fields is the same
+// mechanism the game uses for its own walk/duck modifiers, so nothing here
+// fights the simulation, and every value is restored from a capture.
+
+struct MoveTune {
+    bool captured = false;
+    float bunnyFactor = 0.0f;
+    float airAccelerate = 0.0f;
+    float airWishCap = 0.0f;
+    float maxSpeed = 0.0f;
+    float ladderClimb = 0.0f;
+};
+
+MoveTune gTune;
+
+void RestoreTuning(void* tune) {
+    if (!tune) return;
+    SetField(tune, "BunnyJumpMaxSpeedFactor", &gTune.bunnyFactor);
+    SetField(tune, "AirAccelerate", &gTune.airAccelerate);
+    SetField(tune, "AirWishSpeedCap", &gTune.airWishCap);
+    SetField(tune, "LadderClimbSpeed", &gTune.ladderClimb);
+    gTune.captured = false;
+}
+
+void ApplyTuning(void* mv, const Config& cfg) {
+    if (!mv) return;
+    void* tune = FieldObj(mv, "_movement");
+    if (!tune) return;
+    const bool want = cfg.bunnyHop || cfg.airStrafe || cfg.fastLadder;
+    if (!want) {
+        if (gTune.captured) {
+            RestoreTuning(tune);
+            AddLog(0.8f, 0.8f, 0.8f, "movement tuning restored");
+        }
+        return;
+    }
+    if (!gTune.captured) {
+        bool ok = GetField<float>(tune, "BunnyJumpMaxSpeedFactor", gTune.bunnyFactor);
+        ok = GetField<float>(tune, "AirAccelerate", gTune.airAccelerate) && ok;
+        ok = GetField<float>(tune, "AirWishSpeedCap", gTune.airWishCap) && ok;
+        ok = GetField<float>(tune, "MaxSpeed", gTune.maxSpeed) && ok;
+        ok = GetField<float>(tune, "LadderClimbSpeed", gTune.ladderClimb) && ok;
+        if (!ok) {
+            LogOnce(0x47471029, "[feature] movement tuning unresolved: SourceMovementTuning fields missing");
+            return;
+        }
+        gTune.captured = true;
+    }
+    if (cfg.bunnyHop) {
+        // No speed is lost by jumping: the bunny factor caps at 1.
+        float f = std::max(gTune.bunnyFactor, 1.0f);
+        if (SetField(tune, "BunnyJumpMaxSpeedFactor", &f)) gMod.moveWorked = true;
+    }
+    if (cfg.airStrafe) {
+        float accel = std::max(gTune.airAccelerate * 3.0f, 30.0f);
+        float cap = std::max(gTune.airWishCap, gTune.maxSpeed);
+        SetField(tune, "AirAccelerate", &accel);
+        if (SetField(tune, "AirWishSpeedCap", &cap)) gMod.moveWorked = true;
+    }
+    if (cfg.fastLadder) {
+        float climb = std::max(gTune.ladderClimb * 2.0f, 4.0f);
+        if (SetField(tune, "LadderClimbSpeed", &climb)) gMod.moveWorked = true;
+    }
+}
+
+// Fall damage is a function of the landing speed, so the honest fix is to cap
+// the simulated velocity while falling instead of hiding the damage call.
+void ClampFallVelocity(void* mv) {
+    if (!mv) return;
+    void* core = FieldObj(mv, "_core");
+    if (!core) return;
+    Vector3 v{0, 0, 0};
+    if (!GetField<Vector3>(core, "Velocity", v)) return;
+    const float safe = -550.0f;  // MaxSafeFallSpeed is 580 in this build
+    if (v.y < safe) {
+        v.y = safe;
+        if (SetField(core, "Velocity", &v)) gMod.moveWorked = true;
+    }
+}
+
 bool gSlowWalkOn = false;
 bool gBhopOn = false;
 bool gAirDuckOn = false;
@@ -1402,15 +1486,14 @@ void ApplyMovement(const Ctx& c, const Config& cfg) {
         }
     }
 
+    ApplyTuning(mv, cfg);
+    if (cfg.noFallDamage) ClampFallVelocity(mv);
+
     // Settings in this group without a validated target are logged once.
-    if (cfg.noFallDamage)
-        LogOnce(0x47471001, "[feature] noFallDamage unresolved: damage entry point not hooked");
-    if (cfg.fastLadder)
-        LogOnce(0x47471002, "[feature] fastLadder unresolved: no ladder speed setter");
     if (cfg.jumpBug || cfg.jumpBugOnLanding || cfg.edgeJump || cfg.standaloneQuickStop ||
         cfg.jumpBugMode != 0)
         LogOnce(0x47471003, "[feature] jump/quick-stop movement unresolved");
-    if (cfg.airStrafe || cfg.strafeAvoidCollision || cfg.strafeViewAngles ||
+    if (cfg.strafeAvoidCollision || cfg.strafeViewAngles ||
         cfg.strafeMovementKeys || cfg.strafeStopShift || cfg.strafeStopRelease ||
         cfg.strafeSubtick || cfg.strafeBot || cfg.strafeAssist || cfg.turnSpeed != 1.0f)
         LogOnce(0x47471004, "[feature] strafe helper subset unresolved");
