@@ -150,16 +150,6 @@ void* MethodOf(void* object, const char* name, int argc) {
     return FindMethod(KlassOf(object), name, argc);
 }
 
-// Static predicate taking value arguments, e.g. GrenadeManager.IsSmokeBlocked.
-bool CallStaticBool(void* klass, const char* name, int argc, void** args) {
-    if (!klass) return false;
-    void* m = Method(klass, name, argc);
-    if (!m) return false;
-    bool ok = false;
-    bool value = InvokeBool(m, nullptr, args, &ok);
-    return ok && value;
-}
-
 void* CallObj0(void* obj, const char* name, bool* ok = nullptr) {
     if (ok) *ok = false;
     if (!obj) return nullptr;
