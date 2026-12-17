@@ -2315,9 +2315,7 @@ void ApplyMassKill(const Ctx& c, const Config& cfg) {
     }
     if (raised > 0) {
         gMod.offenseWorked = true;
-        char buf[96];
-        snprintf(buf, sizeof(buf), "[offense] Suicide raised on %d remote views", raised);
-        LogOnce(0x47471031, buf);
+        Log("%s", "[offense] kill-all: remote views accepted the Suicide RPC");
     } else {
         LogOnce(0x47471032, "[offense] kill-all unresolved: no remote PhotonView accepted the RPC");
     }
@@ -2416,10 +2414,7 @@ void ApplyUnlockAll(const Config& cfg) {
     gUnlockDone = true;
     if (injected > 0) {
         gMod.unlockResolved = true;
-        char buf[96];
-        snprintf(buf, sizeof(buf), "[offense] unlock-all injected %u of %u tiles",
-                 injected, skins::kTileCount);
-        LogOnce(0x47471036, buf);
+        Log("%s", "[offense] unlock-all: catalog injected into the inventory grid");
     } else {
         LogOnce(0x47471037, "[offense] unlock-all unresolved: entry template rejected");
     }
