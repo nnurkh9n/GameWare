@@ -319,10 +319,13 @@ static NSArray<NSString*>* Opts(int n, ...) {
 // Match the two orientations declared by CounterFlame 1.4.1. UIKit owns
 // the window geometry; the overlay must not request a scene rotation.
 @interface GWOverlayController : UIViewController
+- (void)syncOrientation;
 @end
 @implementation GWOverlayController {
     CGSize _lastSize;
     UIInterfaceOrientation _lastOrientation;
+    CGSize _appliedSize;
+    CGAffineTransform _appliedTf;
 }
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
     return UIInterfaceOrientationMaskLandscape;
@@ -331,8 +334,40 @@ static NSArray<NSString*>* Opts(int n, ...) {
     UIInterfaceOrientation current = self.viewIfLoaded.window.windowScene.interfaceOrientation;
     return UIInterfaceOrientationIsLandscape(current) ? current : UIInterfaceOrientationLandscapeRight;
 }
+// The game renders landscape through Unity while UIKit stays portrait in some
+// launches. A secondary window cannot rotate the scene, so the overlay view is
+// laid out in landscape space and rotated to match the device orientation.
+- (void)syncOrientation {
+    if (!self.view) return;
+    UIWindowScene* scene = self.view.window.windowScene;
+    if (!scene) return;
+    CGRect sb = scene.coordinateSpace.bounds;
+    if (sb.size.width < 2 || sb.size.height < 2) return;
+    const BOOL hostPortrait = sb.size.height > sb.size.width;
+    CGAffineTransform tf = CGAffineTransformIdentity;
+    CGSize target = sb.size;
+    if (hostPortrait) {
+        UIDeviceOrientation o = UIDevice.currentDevice.orientation;
+        CGFloat angle = (o == UIDeviceOrientationLandscapeRight) ? -M_PI_2 : M_PI_2;
+        tf = CGAffineTransformMakeRotation(angle);
+        target = CGSizeMake(sb.size.height, sb.size.width);
+    }
+    if (CGSizeEqualToSize(target, _appliedSize) &&
+        CGAffineTransformEqualToTransform(tf, _appliedTf)) return;
+    _appliedSize = target;
+    _appliedTf = tf;
+    UIView* v = self.view;
+    v.transform = CGAffineTransformIdentity;
+    v.bounds = CGRectMake(0, 0, target.width, target.height);
+    v.center = CGPointMake(CGRectGetMidX(sb), CGRectGetMidY(sb));
+    v.transform = tf;
+    Log("[layout] overlay host=%.0fx%.0f target=%.0fx%.0f rotated=%d",
+        sb.size.width, sb.size.height, target.width, target.height, hostPortrait ? 1 : 0);
+    ApplyUiSettings();
+}
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+    [self syncOrientation];
     UIWindowScene* scene = self.view.window.windowScene;
     if (!scene) return;
     CGSize size = self.view.bounds.size;
@@ -1475,10 +1510,14 @@ void gw::PresentMenu() {
         if (gCanvasTimer) { [gCanvasTimer invalidate]; gCanvasTimer = nil; }
         gConcealedMask = 0;
         __weak GWEspCanvas* weakCanvas = canvas;
+        __weak GWOverlayController* weakVC = vc;
         __block unsigned statusTick = 0;
+        [[UIDevice currentDevice] beginGeneratingDeviceOrientationNotifications];
+        [vc syncOrientation];
         gCanvasTimer = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES
                                                         block:^(NSTimer* t) {
             gw::CrashStage("menu:timer");
+            [weakVC syncOrientation];
             ApplyStreamerState();
             [weakCanvas reloadSnapshot];
             if ((++statusTick % 8u) == 0u) [weakPanel refreshStatus];

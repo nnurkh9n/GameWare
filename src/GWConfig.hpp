@@ -29,7 +29,7 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(noCulling,           "noCulling",         false) \
     X(aimAssist,           "aim",               false) \
     X(skinChanger,         "skins",             false) \
-    X(showMenu,            "menu",              true) \
+    X(showMenu,            "menu",              false) \
     /* offense */ \
     X(hwidSpoof,           "feat.hwid",         false) \
     X(unlockAllSkins,      "inv.unlockall",     false) /* FILL: entry injection from template */ \
@@ -258,7 +258,7 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(aimPart,             "aimPart",           AimHead) /* resolvable */ \
     X(colorEnemy,          "colEnemy",          0) /* resolvable */ \
     X(colorTeam,           "colTeam",           2) /* resolvable */ \
-    X(tickMs,              "tickMs",            4) \
+    X(tickMs,              "tickMs",            16) \
     X(fabSize,             "fabSize",           56) \
     X(rageWeaponProfile,   "rage.profile",      0) /* FILL: 0 global, per-weapon */ \
     X(rageHistory,         "rage.history",      0) /* FILL: 0 off,1 min,2 max */ \
