@@ -162,6 +162,15 @@ class UIContract(unittest.TestCase):
         self.assertIn("src/GWSkinCatalogGenerated.mm", makefile)
         self.assertIn("src/GWSkinAtlas.mm", makefile)
 
+    def test_fog_uses_the_global_fog_effect_with_captured_restore(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('UClass("UnityStandardAssets.ImageEffects", "GlobalFog")', engine)
+        for field in ('"distanceFog"', '"heightFog"', '"startDistance"', '"heightDensity"'):
+            self.assertIn(field, engine)
+        self.assertIn("void RestoreFog()", engine)
+        self.assertIn("ApplyFog(cfg);", engine)
+        self.assertNotIn("fog ambience unresolved: RenderSettings fog has no setters", engine)
+
     def test_radar_hack_uses_the_dumped_manager_instead_of_logging_unresolved(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
         self.assertIn('UClass("", "RadarManager")', engine)

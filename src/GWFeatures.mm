@@ -65,6 +65,7 @@ struct Runtime {
     void* toneCls = nullptr;
     void* radarCls = nullptr;
     void* radarMgrCls = nullptr;
+    void* fogCls = nullptr;
     void* weaponMatCls = nullptr;
     void* gameManagerCls = nullptr;
     void* gameSettingsCls = nullptr;
@@ -1567,10 +1568,20 @@ struct AmbSave {
     bool dofEnabled = true;
     std::vector<void*> renderersShadow;
     std::vector<void*> particles;
+    // GlobalFog image effect (distance/height fog lives here, not in
+    // RenderSettings: build 8 only exposes fog getters on that class).
+    void* fog = nullptr;
+    bool fogDistance = false;
+    bool fogHeight = false;
+    bool fogEnabled = true;
+    float fogStart = 0.0f;
+    float fogHeightDensity = 0.0f;
 };
 
 AmbSave gAmb;
 int gAmbTick = 0;
+bool gFogDirty = false;
+std::chrono::steady_clock::time_point gNextFogProbe = Now();
 
 bool AnyAmbOn(const Config& cfg) {
     return cfg.ambNight || cfg.ambFullbright || cfg.ambSky || cfg.ambSun ||
@@ -1584,6 +1595,7 @@ bool AnyAmbOn(const Config& cfg) {
 bool SupportedAmbOn(const Config& cfg) {
     return cfg.ambNight || cfg.ambFullbright || cfg.ambSky || cfg.ambSun ||
            cfg.ambBloom || cfg.ambExposure || cfg.ambDof ||
+           cfg.remFog || cfg.ambFog ||
            cfg.remLighting || cfg.remPost || cfg.remShadows ||
            cfg.remSkybox || cfg.remParticles;
 }
@@ -1699,6 +1711,21 @@ void CaptureAmbience() {
             if (!ok) gAmb.dofEnabled = true;
         }
     }
+    if (gRT.fogCls) {
+        void* f = FindObjectOfType(gRT.fogCls);
+        if (Alive(f)) {
+            gAmb.fog = f;
+            bool b = false;
+            if (GetField<bool>(f, "distanceFog", b)) gAmb.fogDistance = b;
+            if (GetField<bool>(f, "heightFog", b)) gAmb.fogHeight = b;
+            float v = 0.0f;
+            if (GetField<float>(f, "startDistance", v)) gAmb.fogStart = v;
+            if (GetField<float>(f, "heightDensity", v)) gAmb.fogHeightDensity = v;
+            bool ok = false;
+            gAmb.fogEnabled = CallBoolM(f, "get_enabled", &ok);
+            if (!ok) gAmb.fogEnabled = true;
+        }
+    }
     if (gRT.rendererCls && Cfg().remShadows) {
         for (void* r : FindObjectsOfType(gRT.rendererCls, false)) {
             if (Alive(r)) gAmb.renderersShadow.push_back(r);
@@ -1709,6 +1736,57 @@ void CaptureAmbience() {
             if (Alive(p)) gAmb.particles.push_back(p);
         }
     }
+}
+
+void RestoreFog() {
+    if (!Alive(gAmb.fog)) return;
+    SetBoolMethod(gAmb.fog, "set_enabled", gAmb.fogEnabled);
+    bool d = gAmb.fogDistance, h = gAmb.fogHeight;
+    if (SetField(gAmb.fog, "distanceFog", &d) && SetField(gAmb.fog, "heightFog", &h)) {
+        float start = gAmb.fogStart;
+        float density = gAmb.fogHeightDensity;
+        SetField(gAmb.fog, "startDistance", &start);
+        SetField(gAmb.fog, "heightDensity", &density);
+    }
+    gFogDirty = false;
+}
+
+void ApplyFog(const Config& cfg) {
+    if (!cfg.remFog && !cfg.ambFog) {
+        if (gFogDirty) RestoreFog();
+        return;
+    }
+    if (!gRT.fogCls) {
+        LogOnce(0x47471021, "[feature] fog unresolved: GlobalFog class not found in this build");
+        return;
+    }
+    if (!Alive(gAmb.fog)) {
+        // Probing the scene is not free; retry twice a second, not every tick.
+        if (Now() < gNextFogProbe) return;
+        gNextFogProbe = Now() + std::chrono::seconds(2);
+        gAmb.fog = FindObjectOfType(gRT.fogCls);
+    }
+    void* fog = gAmb.fog;
+    if (!Alive(fog)) {
+        LogOnce(0x47471021, "[feature] fog unresolved: no GlobalFog component on the scene camera");
+        return;
+    }
+    if (cfg.remFog) {
+        SetBoolMethod(fog, "set_enabled", false);
+        gFogDirty = true;
+        gMod.ambWorked = true;
+        return;
+    }
+    SetBoolMethod(fog, "set_enabled", true);
+    bool distance = true, height = true;
+    SetField(fog, "distanceFog", &distance);
+    SetField(fog, "heightFog", &height);
+    float start = ClampF(cfg.ambFogDistance, 0.0f, 500.0f);
+    float density = ClampF(cfg.ambFogDensity, 0.001f, 10.0f);
+    SetField(fog, "startDistance", &start);
+    SetField(fog, "heightDensity", &density);
+    gFogDirty = true;
+    gMod.ambWorked = true;
 }
 
 void RestoreAmbience() {
@@ -1765,6 +1843,7 @@ void RestoreAmbience() {
             InvokeRaw(m, p, args, &ok);
         }
     }
+    RestoreFog();
     gAmb = AmbSave();
     gMod.ambWorked = false;
 }
@@ -1790,6 +1869,7 @@ void ApplyAmbience(const Ctx& c, const Config& cfg) {
         AddLogPalette(5, "ambience captured and applied");
         Log("[feature] ambience capture camera=%p lights=%d", gAmb.cam, (int)gAmb.lights.size());
     }
+    ApplyFog(cfg);
     if ((gAmbTick++ % 12) != 0) return;
 
     void* cam = Alive(gAmb.cam) ? gAmb.cam : (gAmb.cam = FindLocalCamera(nullptr));
@@ -1955,8 +2035,6 @@ void ApplyAmbience(const Ctx& c, const Config& cfg) {
         gMod.ambWorked = true;
     }
 
-    if (cfg.ambFog || cfg.remFog)
-        LogOnce(0x47471021, "[feature] fog ambience unresolved: RenderSettings fog has no setters");
     if (cfg.ambRain || cfg.ambSnow || cfg.ambStars || cfg.ambWind ||
         cfg.ambLightning || cfg.ambWet || cfg.ambLightStrikeKill || cfg.ambLightSkyFlash)
         LogOnce(0x47471022, "[feature] weather/lightning ambience unresolved: no weather classes in dump");
@@ -2051,6 +2129,7 @@ bool Features::Init() {
         gRT.toneCls = UClass("UnityStandardAssets.ImageEffects", "Tonemapping");
         gRT.radarCls = UClass("ScarletWork.Game.Radar", "RadarView");
         gRT.radarMgrCls = UClass("", "RadarManager");
+        gRT.fogCls = UClass("UnityStandardAssets.ImageEffects", "GlobalFog");
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");

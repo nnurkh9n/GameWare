@@ -76,6 +76,12 @@ Wired through reflected targets:
   cache the hack feeds, so it stays consistent with real spotting.
   Reported as partial: the observer filter is inferred from the dump and is
   not device-validated.
+- **Fog**: distance and height fog are driven through the `GlobalFog` image
+  effect (`distanceFog`, `heightFog`, `startDistance`, `heightDensity`), which
+  is where the fog actually lives — build 8's `RenderSettings` only exposes fog
+  getters. `Remove fog` disables the effect; `Fog` re-enables it and applies
+  the configured distance/density, restoring the captured values when both
+  toggles go off. Fog colour and falloff stay unresolved.
 - **Streamer mode** (Settings page): while the main screen is captured — a
   ReplayKit broadcast, a recording, an AirPlay mirror, or the 750 ms window
   after a manual screenshot — the ESP canvas, menu and floating button are
@@ -90,8 +96,9 @@ Partial or unresolved (logged once, shown as partial/n/a):
   helpers, weapon profiles, spread/history, kill delay), legit extras
   (auto-wall, multi-point, smoke/flash checks, visible-only, weapon filter),
   trigger extras (smoke/flash/wall checks, lethal-only).
-- Backtrack (no history buffer accessor), fog (no RenderSettings fog setters),
-  weather/lightning/wet surfaces/skybox presets/per-map ambience,
+- Backtrack (no history buffer accessor),
+  weather/lightning/wet surfaces/skybox presets/per-map ambience, fog colour
+  and falloff,
   inventory extras (StatTrack, stickers, graffiti, gloves), identity override,
   hit/kill sounds, super toss,
   knife bot, auto grenade, combat event logs, tracer/hit-marker visuals,
