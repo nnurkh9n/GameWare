@@ -29,12 +29,30 @@ char gCachedId[64] = {0};
 // reports the same value - the account must not look like a new device on each
 // relaunch - while a reinstall produces a fresh one, which is the point of the
 // rotation.
+NSString* CanonicalUuid(NSString* v) {
+    if (v.length == 32) {
+        return [NSString stringWithFormat:@"%@-%@-%@-%@-%@",
+                [v substringWithRange:NSMakeRange(0, 8)],
+                [v substringWithRange:NSMakeRange(8, 4)],
+                [v substringWithRange:NSMakeRange(12, 4)],
+                [v substringWithRange:NSMakeRange(16, 4)],
+                [v substringWithRange:NSMakeRange(20, 12)]];
+    }
+    return v;
+}
+
 NSString* FakeIdentity() {
     NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
     NSString* v = [d stringForKey:kStoredKey];
     if (v.length < 16) {
-        v = [[[NSUUID UUID] UUIDString] stringByReplacingOccurrencesOfString:@"-" withString:@""];
-        v = [v lowercaseString];
+        // Standard dashed UUID form: -[NSUUID initWithUUIDString:] rejects the
+        // dashless hex form and returns nil, which is what crashed a build
+        // that handed that nil straight back to Unity.
+        v = [[NSUUID UUID] UUIDString];
+        [d setObject:v forKey:kStoredKey];
+        [d synchronize];
+    } else if (v.length == 32) {
+        v = CanonicalUuid(v);
         [d setObject:v forKey:kStoredKey];
         [d synchronize];
     }
@@ -43,7 +61,8 @@ NSString* FakeIdentity() {
 
 void CacheIdentity() {
     NSString* v = FakeIdentity();
-    const char* utf8 = v.UTF8String ?: "";
+    NSString* flat = [v stringByReplacingOccurrencesOfString:@"-" withString:@""];
+    const char* utf8 = flat.UTF8String ?: "";
     snprintf(gCachedId, sizeof(gCachedId), "%s", utf8);
 }
 
@@ -73,13 +92,19 @@ IMP gOrigVendor = nullptr;
 IMP gOrigAd = nullptr;
 
 id HookVendor(id self, SEL _cmd) {
-    if (!gSpoof) return gOrigVendor ? ((id (*)(id, SEL))gOrigVendor)(self, _cmd) : nil;
-    return [[NSUUID alloc] initWithUUIDString:FakeIdentity()];
+    if (gSpoof) {
+        NSUUID* u = [[NSUUID alloc] initWithUUIDString:FakeIdentity()];
+        if (u) return u;
+    }
+    return gOrigVendor ? ((id (*)(id, SEL))gOrigVendor)(self, _cmd) : nil;
 }
 
 id HookAdvertising(id self, SEL _cmd) {
-    if (!gSpoof) return gOrigAd ? ((id (*)(id, SEL))gOrigAd)(self, _cmd) : nil;
-    return [[NSUUID alloc] initWithUUIDString:FakeIdentity()];
+    if (gSpoof) {
+        NSUUID* u = [[NSUUID alloc] initWithUUIDString:FakeIdentity()];
+        if (u) return u;
+    }
+    return gOrigAd ? ((id (*)(id, SEL))gOrigAd)(self, _cmd) : nil;
 }
 
 void Swap(Class cls, SEL sel, IMP replacement, IMP* store) {

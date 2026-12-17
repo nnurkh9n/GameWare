@@ -2772,6 +2772,7 @@ bool Features::Init() {
         }
         gRT.classes = true;
         device::Install();
+        device::SetSpoof(Cfg().hwidSpoof);
     }
 
     gInitialized = true;
