@@ -193,6 +193,33 @@ class UIContract(unittest.TestCase):
         makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertIn("src/GWDevice.mm", makefile)
 
+    def test_auto_wall_asks_bullet_trace_for_the_static_path(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('ClassAny("ScarletWork.Hit", "BulletTrace")', engine)
+        self.assertIn('"TryStaticPath", 6', engine)
+        self.assertIn('ClassAny("ScarletWork.Hit", "BulletPenetration")', engine)
+        self.assertIn('"Power", 1', engine)
+        self.assertIn("cfg.legitAutoWall && cfg.legitWalls != 2", engine)
+        self.assertIn("cfg.trigAutoWall", engine)
+        self.assertIn("if (gates.wall) {", engine)
+
+    def test_tracers_and_hitmarker_call_the_engine_spawners(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('ClassAny("ScarletWork.Game.Effects", "BulletTracers")', engine)
+        self.assertIn('"Spawn", 3', engine)
+        self.assertIn('"get_Hitmarker"', engine)
+        self.assertIn('"Hit", 4', engine)
+        self.assertIn("void ShotFeedback(", engine)
+        self.assertIn("if (fired && haveFirePoint) ShotFeedback", engine)
+
+    def test_backtrack_reads_the_network_snapshot_list(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('ClassAny("", "PlayerNetwork")', engine)
+        self.assertIn('"_snapshots"', engine)
+        self.assertIn("bool HistoricalPoint(", engine)
+        self.assertIn("void ApplyBacktrack(", engine)
+        self.assertIn("ApplyBacktrack(c, cfg, pick);", engine)
+
     def test_movement_tuning_scales_source_fields_and_restores(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
         self.assertIn('FieldObj(mv, "_movement")', engine)
@@ -215,8 +242,10 @@ class UIContract(unittest.TestCase):
         self.assertIn('"Blocks", 3', engine)
         self.assertIn("bool SmokeCovers(const Vector3& from, const Vector3& to)", engine)
         self.assertIn("bool FlashBlinded()", engine)
-        self.assertIn("Gates{cfg.legitSmokeCheck, cfg.legitFlashCheck,", engine)
-        self.assertIn("Gates{cfg.trigSmoke, cfg.trigFlash, false}", engine)
+        self.assertIn("lg.smoke = cfg.legitSmokeCheck;", engine)
+        self.assertIn("lg.flash = cfg.legitFlashCheck;", engine)
+        self.assertIn("tg.smoke = cfg.trigSmoke;", engine)
+        self.assertIn("tg.flash = cfg.trigFlash;", engine)
         self.assertIn("if (gates.smoke && SmokeCovers(c.camPos, p)) continue;", engine)
         self.assertIn("if (gates.flash && FlashBlinded()) return best;", engine)
         self.assertNotIn("smoke/flash checks unresolved", engine)

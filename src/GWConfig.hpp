@@ -140,6 +140,8 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(preventAfk,          "feat.noafk",        false) /* FILL */ \
     X(hitSound,            "feat.hitsound",     false) /* FILL */ \
     X(killSound,           "feat.killsound",    false) /* FILL */ \
+    X(tracerOn,            "tracer.on",         false) \
+    X(hitMarkerOn,         "hm.on",             false) \
     X(autoBuyPrimary,      "feat.buy.primary",  false) /* FILL */ \
     X(autoBuySecondary,    "feat.buy.secondary",false) /* FILL */ \
     X(autoBuyUtility,      "feat.buy.utility",  false) /* FILL */ \
@@ -281,6 +283,7 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(aaColor,             "aa.col",            6) /* FILL */ \
     X(hitMarkerColor,      "hm.col",            8) /* FILL */ \
     X(tracerLocalColor,    "tracer.local.col",  3) /* FILL */ \
+    X(tracerStyle,         "tracer.style",      0) /* 0..8, TracerStyle */ \
     X(tracerEnemyColor,    "tracer.enemy.col",  0) /* FILL */ \
     X(tracerTeamColor,     "tracer.team.col",   4) /* FILL */ \
     X(logColorDealt,       "log.dealt.col",     2) /* FILL */ \

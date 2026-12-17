@@ -53,6 +53,18 @@ Wired through reflected targets:
   min-damage gates, recol and fire pulses (`ArmsController.Fire`,
   `get_CanShoot`, `TryScope`).
 - **Triggerbot**: FOV/delay/chance/min-damage gates then fire pulses.
+- **Auto-wall**: `BulletTrace.TryStaticPath(from, to, damage, power, out ratio,
+  out walls)` with `BulletPenetration.Power(weaponId)` as the power term filters
+  targets before the shot, so the wall decision matches the one the game makes.
+  `Walls` selects block / penetrate (>=60% damage) / ignore.
+- **Tracers / hit marker**: `BulletTracers.Spawn(start, end, style)` on the
+  muzzle, and `Hitmarker.Hit(point, headshot, kill, victim)` through the HUD.
+  The engine spawner takes a `TracerStyle` index, not a colour, so the card
+  offers a style slider and the colour rows are written back but unused.
+- **Backtrack**: `PlayerNetwork._snapshots` is a `List<Snapshot>` of the last
+  60 interpolated states; the aim point is swapped for the snapshot
+  `backtrackTime` ms back. Reading the buffer works, server-side hitbox rewind
+  is not provable from the client, so the module reports partial.
 - **Anti-aim**: pitch/yaw modes, offsets, spin/jitter, manual left/right,
   free-stand and avoid-backstab approximations through camera euler angles.
 - **Offense**: `HWID Spoof` swaps `-[UIDevice identifierForVendor]` (and the
@@ -123,15 +135,16 @@ Partial or unresolved (logged once, shown as partial/n/a):
 
 - Rage extras (silent aim, rapid fire, tick-base, double-tap, peek/stop
   helpers, weapon profiles, spread/history, kill delay), legit extras
-  (auto-wall, multi-point, weapon filter), trigger extras (wall penetration,
-  lethal-only).
-- Backtrack (no history buffer accessor),
-  weather/lightning/wet surfaces/skybox presets/per-map ambience, fog colour
+  (multi-point, weapon filter), trigger extras (lethal-only).
+- Backtrack reads `PlayerNetwork._snapshots` and aims at the position the
+  target held `backtrackTime` ms ago; whether the server rewinds the hitbox
+  there is server-side, so it reports partial.
+- weather/lightning/wet surfaces/skybox presets/per-map ambience, fog colour
   and falloff,
   inventory extras (StatTrack, stickers, graffiti, gloves), identity override,
   hit/kill sounds, super toss,
-  knife bot, auto grenade, combat event logs, tracer/hit-marker visuals,
-  anti-aim freeze/yaw-base/color options.
+  knife bot, auto grenade, combat event logs, anti-aim freeze/yaw-base/color
+  options.
 - Many movement helpers (jump bug, edge jump, strafe view-angle/movement-key
   helpers, sub-tick strafe, strafe bot, stand-alone quick stop) are not wired.
 

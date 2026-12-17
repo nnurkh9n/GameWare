@@ -1025,8 +1025,10 @@ static UIView* SkinGridRow(CGFloat w, const skins::Weapon& weapon, void (^onPick
     AddC(c, &y, w, @"Enemy Color", &Config::colorEnemy);
     AddC(c, &y, w, @"Team Color", &Config::colorTeam);
     AddS(c, &y, w, @"Refresh", &Config::whRefreshSec, 0.05f, 2.0f);
-    AddT(c, &y, w, @"Hit Marker", &Config::hitSound);
+    AddT(c, &y, w, @"Hit Marker", &Config::hitMarkerOn);
     AddC(c, &y, w, @"Hit Marker Color", &Config::hitMarkerColor);
+    AddT(c, &y, w, @"Tracers", &Config::tracerOn);
+    AddSI(c, &y, w, @"Tracer Style", &Config::tracerStyle, 0, 8);
     AddC(c, &y, w, @"Tracer Local", &Config::tracerLocalColor);
     AddC(c, &y, w, @"Tracer Enemy", &Config::tracerEnemyColor);
     AddC(c, &y, w, @"Tracer Team", &Config::tracerTeamColor);

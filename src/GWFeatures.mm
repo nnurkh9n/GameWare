@@ -72,6 +72,12 @@ struct Runtime {
     void* occCls = nullptr;
     void* weaponMatCls = nullptr;
     void* invCls = nullptr;
+    void* pnCls = nullptr;
+    void* tracersCls = nullptr;
+    void* bulletTraceCls = nullptr;
+    void* bulletPenCls = nullptr;
+    void* hitmarkerCls = nullptr;
+    void* weaponParamsCls = nullptr;
     void* gameManagerCls = nullptr;
     void* gameSettingsCls = nullptr;
 
@@ -112,6 +118,9 @@ struct ModState {
     bool radarResolved = false;
     bool offenseWorked = false;
     bool unlockResolved = false;
+    bool tracerWorked = false;
+    bool hitMarkerWorked = false;
+    bool backtrackWorked = false;
 };
 
 ModState gMod;
@@ -725,10 +734,34 @@ bool SeenByLocal(const Ctx& c, const Vector3& p) {
 }
 
 // Per-call gates handed to PickTarget by each aim mode.
+// BulletTrace.TryStaticPath(Vector3 from, Vector3 to, float damage, float power,
+//                           out float ratio, out int walls)
+// is the same routine the game runs before it lets a shot pass a wall, so the
+// answer matches what the server would accept instead of guessing with a mask.
+bool StaticPath(const Vector3& from, const Vector3& to, float damage, float power,
+                float& ratio, int& walls) {
+    ratio = 0.0f;
+    walls = 0;
+    if (!gRT.bulletTraceCls) return false;
+    static void* m = nullptr;
+    if (!m) m = Method(gRT.bulletTraceCls, "TryStaticPath", 6);
+    if (!m) return false;
+    Vector3 a = from;
+    Vector3 b = to;
+    void* args[] = {&a, &b, &damage, &power, &ratio, &walls};
+    bool ok = false;
+    bool pass = InvokeBool(m, nullptr, args, &ok);
+    return ok && pass;
+}
+
 struct Gates {
     bool smoke = false;
     bool flash = false;
     bool visible = false;
+    bool wall = false;
+    float damage = 100.0f;
+    float power = 0.0f;
+    float minRatio = 0.0f;
 };
 
 struct Pick {
@@ -751,6 +784,12 @@ Pick PickTarget(const Ctx& c, const Config& cfg, int part, float fovPx, bool ign
         Vector3 p = PartPoint(e, part, rageStyle, cfg);
         if (gates.smoke && SmokeCovers(c.camPos, p)) continue;
         if (gates.visible && !SeenByLocal(c, p)) continue;
+        if (gates.wall) {
+            float ratio = 0.0f;
+            int walls = 0;
+            if (!StaticPath(c.camPos, p, gates.damage, gates.power, ratio, walls)) continue;
+            if (ratio < gates.minRatio) continue;
+        }
         Vector3 vp{0, 0, 0};
         if (!WorldToViewport(c.camera, p, vp)) continue;
         if (!std::isfinite(vp.x) || !std::isfinite(vp.y) || vp.z <= 0.01f) continue;
@@ -1024,7 +1063,166 @@ void* LocalArms(void* localPc) {
     return Alive(arms) ? arms : nullptr;
 }
 
-void SetFire(void* arms, bool want) {
+// ---- shot feedback -------------------------------------------------------
+//
+// BulletTracers.Spawn and Hitmarker.Hit are the same entry points the game's
+// own shot path uses, so a shot this build raises produces the same visuals as
+// a manual one. The tracer color palettes in the config are not exposed by the
+// spawner (it picks a Profile by TracerStyle), which is why the card offers a
+// style index instead of a colour.
+
+void* ActiveWeapon(void* arms) {
+    if (!arms) return nullptr;
+    void* wc = FieldObj(arms, "mainWeapon");
+    return Alive(wc) ? wc : nullptr;
+}
+
+float WeaponPower(void* arms) {
+    if (!arms || !gRT.bulletPenCls) return 0.0f;
+    void* wc = ActiveWeapon(arms);
+    if (!wc) return 0.0f;
+    void* ctrl = CallObj0(wc, "get_Controller");
+    if (!ctrl) return 0.0f;
+    void* idm = MethodOf(ctrl, "get_WeaponId", 0);
+    if (!idm) return 0.0f;
+    bool ok = false;
+    int id = InvokeInt(idm, ctrl, nullptr, &ok);
+    if (!ok) return 0.0f;
+    static void* pm = nullptr;
+    if (!pm) pm = Method(gRT.bulletPenCls, "Power", 1);
+    if (!pm) return 0.0f;
+    void* args[] = {&id};
+    bool ok2 = false;
+    float p = InvokeFloat(pm, nullptr, args, &ok2);
+    return ok2 ? p : 0.0f;
+}
+
+bool MuzzlePoint(void* arms, Vector3& out) {
+    out = Vector3{0, 0, 0};
+    void* wc = ActiveWeapon(arms);
+    if (!wc) return false;
+    void* mz = CallObj0(wc, "get_Muzzle");
+    if (!Alive(mz)) return false;
+    return GetTransformPos(mz, out);
+}
+
+void SpawnTracer(const Vector3& from, const Vector3& to, int style) {
+    if (!gRT.tracersCls) return;
+    static void* m = nullptr;
+    if (!m) m = Method(gRT.tracersCls, "Spawn", 3);
+    if (!m) return;
+    Vector3 a = from;
+    Vector3 b = to;
+    void* args[] = {&a, &b, &style};
+    bool ok = false;
+    InvokeRaw(m, nullptr, args, &ok);
+}
+
+void PlayHitmarker(const Ctx& c, const Vector3& at, int victim) {
+    if (!gRT.hitmarkerCls) return;
+    void* hud = LocalHud(c.localPc, nullptr);
+    if (!hud) return;
+    void* hm = CallObj0(hud, "get_Hitmarker");
+    if (!Alive(hm)) return;
+    void* m = MethodOf(hm, "Hit", 4);
+    if (!m) return;
+    Vector3 pos = at;
+    bool head = false;
+    bool kill = false;
+    void* args[] = {&pos, &head, &kill, &victim};
+    bool ok = false;
+    InvokeRaw(m, hm, args, &ok);
+}
+
+void ShotFeedback(const Ctx& c, const Config& cfg, void* arms, const Vector3& aimPoint) {
+    if (!cfg.tracerOn && !cfg.hitMarkerOn) return;
+    Vector3 muzzle{0, 0, 0};
+    bool haveMuzzle = MuzzlePoint(arms, muzzle);
+    if (cfg.tracerOn && haveMuzzle) {
+        SpawnTracer(muzzle, aimPoint, cfg.tracerStyle);
+        gMod.tracerWorked = true;
+    }
+    if (cfg.hitMarkerOn) {
+        PlayHitmarker(c, aimPoint, 0);
+        gMod.hitMarkerWorked = true;
+    }
+}
+
+// ---- backtrack -----------------------------------------------------------
+//
+// PlayerNetwork buffers the last 60 interpolated states in a List<Snapshot>,
+// each carrying Time (double), Position, Velocity and the eye angles. Reading
+// that list gives the position the target occupied N milliseconds ago. Whether
+// the server rewinds the hitbox to that position is a server-side property, so
+// the module reports partial: the aim point is historical, the acceptance is
+// not provable from the client.
+
+bool SnapshotStride(void* items, size_t& stride) {
+    void** base = (void**)ArrayElements(items);
+    if (!base) return false;
+    double t0 = *(double*)((char*)base + 0x0);
+    if (!std::isfinite(t0)) return false;
+    const size_t candidates[] = {0x38, 0x33, 0x40};
+    for (size_t s : candidates) {
+        double t1 = *(double*)((char*)base + s);
+        if (!std::isfinite(t1)) continue;
+        double d = t1 - t0;
+        if (d > 0.0001 && d < 0.2) {
+            stride = s;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool HistoricalPoint(void* pc, float backMs, Vector3& out) {
+    out = Vector3{0, 0, 0};
+    if (!pc || !gRT.pnCls) return false;
+    void* pn = GetComponentByType(pc, gRT.pnCls);
+    if (!pn) {
+        // PlayerController caches the component on the network field.
+        pn = FieldObj(pc, "_network");
+        if (!pn) pn = FieldObj(pc, "_playerNetwork");
+    }
+    if (!Alive(pn)) return false;
+    void* list = FieldObj(pn, "_snapshots");
+    if (!list) return false;
+    void* items = nullptr;
+    int size = 0;
+    if (!GetField<void*>(list, "_items", items) || !items) return false;
+    if (!GetField<int>(list, "_size", size) || size < 2) return false;
+    size_t stride = 0;
+    if (!SnapshotStride(items, stride)) return false;
+    void** base = (void**)ArrayElements(items);
+    if (!base) return false;
+
+    int back = (int)(backMs / 16.7f);
+    if (back < 1) back = 1;
+    if (back > size - 1) back = size - 1;
+    char* snap = (char*)base + stride * (size_t)(size - 1 - back);
+    if (*(bool*)(snap + 0x32)) return false;   // teleport frames are not history
+    Vector3 pos = *(Vector3*)(snap + 0x8);
+    if (!std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(pos.z)) return false;
+    out = pos;
+    return true;
+}
+
+// Swaps the aim point of a resolved pick for the position the target held
+// backtrackTime milliseconds ago.
+void ApplyBacktrack(const Ctx& c, const Config& cfg, Pick& pick) {
+    if (!cfg.backtrackEnabled || !pick.found) return;
+    if (pick.entIndex < 0 || (size_t)pick.entIndex >= c.ents.size()) return;
+    Vector3 hist{0, 0, 0};
+    if (!HistoricalPoint(c.ents[(size_t)pick.entIndex].pc,
+                         ClampF(cfg.backtrackTime, 0.0f, 800.0f), hist))
+        return;
+    hist.y += 1.5f;   // snapshots are rooted at the feet
+    pick.point = hist;
+    gMod.backtrackWorked = true;
+}
+
+
+bool SetFire(void* arms, bool want) {
     if (!arms) {
         if (gFireHeld && gFireArms) {
             bool b = false;
@@ -1033,7 +1231,7 @@ void SetFire(void* arms, bool want) {
         }
         gFireHeld = false;
         gFireArms = nullptr;
-        return;
+        return false;
     }
     if (gFireHeld && gFireArms != arms) {
         bool b = false;
@@ -1047,7 +1245,7 @@ void SetFire(void* arms, bool want) {
         bool can = CallBoolM(arms, "get_CanShoot", &ok);
         if (!ok) can = CallBoolM(arms, "get_IsFireAllowed", &ok);
         if (!ok) can = true;
-        if (!can) return;
+        if (!can) return gFireHeld;
         if (!gFireHeld) {
             bool b = true;
             void* args[] = {&b};
@@ -1063,6 +1261,7 @@ void SetFire(void* arms, bool want) {
         gFireHeld = false;
         gFireArms = nullptr;
     }
+    return gFireHeld;
 }
 
 float gAimLastTime = 0.0f;   // seconds accumulated with a target
@@ -1075,6 +1274,8 @@ float gAntiTime = 0.0f;
 void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
     void* arms = LocalArms(c.localPc);
     bool wantFire = false;
+    Vector3 firePoint{0, 0, 0};
+    bool haveFirePoint = false;
 
     // --- aim assist ------------------------------------------------------
     if (cfg.aimAssist) {
@@ -1104,10 +1305,20 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
                 if (ok && !ground) skipAir = true;
             }
         }
+        Gates lg;
+        lg.smoke = cfg.legitSmokeCheck;
+        lg.flash = cfg.legitFlashCheck;
+        lg.visible = cfg.legitVisibleOnly;
+        if (cfg.legitAutoWall && cfg.legitWalls != 2) {
+            lg.wall = true;
+            lg.damage = 100.0f;
+            lg.power = WeaponPower(arms);
+            // 0 keeps the line strictly clear, 1 accepts a penetrated path
+            // that still carries most of the damage.
+            lg.minRatio = cfg.legitWalls == 1 ? 0.6f : 0.0f;
+        }
         Pick pick = skipAir ? Pick()
-                            : PickTarget(c, cfg, part, fov, cfg.aimIgnoreTeammates, false,
-                                         Gates{cfg.legitSmokeCheck, cfg.legitFlashCheck,
-                                               cfg.legitVisibleOnly});
+                            : PickTarget(c, cfg, part, fov, cfg.aimIgnoreTeammates, false, lg);
         if (pick.found && cfg.legitLethalOnly && pick.health >= 0.0f && pick.health > 0.5f) {
             pick.found = false;
         }
@@ -1115,6 +1326,7 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
             pick.health * 100.0f + 0.01f < cfg.legitMinDamage) {
             pick.found = false;
         }
+        ApplyBacktrack(c, cfg, pick);
         if (pick.found) {
             gLegitLastTime += gTickDt;
             if (gLegitLastTime >= ClampF(cfg.legitReactionTime, 0.0f, 2.0f) &&
@@ -1144,6 +1356,7 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
             pick.health * 100.0f + 0.01f < cfg.rageMinDamage) {
             pick.found = false;
         }
+        ApplyBacktrack(c, cfg, pick);
         if (pick.found) {
             gRageLastTime += gTickDt;
             float reaction = ClampF(cfg.rageReactionTime, 0.0f, 2.0f);
@@ -1171,7 +1384,11 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
                     bool chanceOk = !cfg.rageHitChance ||
                         fmodf(gRageLastTime * 977.0f + pick.px * 3.0f, 100.0f) >= 15.0f;
                     bool lethalOk = !cfg.rageStrict || (pick.health >= 0.0f && pick.health < 0.5f);
-                    if (chanceOk && lethalOk) wantFire = true;
+                    if (chanceOk && lethalOk) {
+                        wantFire = true;
+                        firePoint = pick.point;
+                        haveFirePoint = true;
+                    }
                 }
             }
         } else {
@@ -1183,8 +1400,16 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
     if (cfg.triggerEnabled) {
         float fov = 18.0f;
         if (cfg.triggerMagnet) fov = 40.0f;
-        Pick pick = PickTarget(c, cfg, cfg.aimPart, fov, cfg.aimIgnoreTeammates, false,
-                               Gates{cfg.trigSmoke, cfg.trigFlash, false});
+        Gates tg;
+        tg.smoke = cfg.trigSmoke;
+        tg.flash = cfg.trigFlash;
+        if (cfg.trigAutoWall) {
+            tg.wall = true;
+            tg.damage = 100.0f;
+            tg.power = WeaponPower(arms);
+            tg.minRatio = 0.5f;
+        }
+        Pick pick = PickTarget(c, cfg, cfg.aimPart, fov, cfg.aimIgnoreTeammates, false, tg);
         if (pick.found && cfg.triggerMinDamageVal > 0.0f && pick.health >= 0.0f &&
             pick.health * 100.0f + 0.01f < cfg.triggerMinDamageVal) {
             pick.found = false;
@@ -1207,6 +1432,8 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
                 }
                 if (ok) {
                     wantFire = true;
+                    firePoint = pick.point;
+                    haveFirePoint = true;
                     gMod.triggerWorked = true;
                 }
             }
@@ -1215,7 +1442,8 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
         }
     }
 
-    SetFire(arms, wantFire);
+    bool fired = SetFire(arms, wantFire);
+    if (fired && haveFirePoint) ShotFeedback(c, cfg, arms, firePoint);
 }
 
 // ---- anti-aim ------------------------------------------------------------
@@ -1641,16 +1869,13 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
     if (cfg.antiAimEnabled &&
         (cfg.aaDisableOnFreeze || cfg.aaMouseReturn || cfg.aaColor != 6))
         LogOnce(0x47471025, "[feature] anti-aim subset partial: freeze/yaw-base/visual options limited");
-    if (cfg.backtrackEnabled)
-        LogOnce(0x47471017, "[feature] backtrack unresolved: no history buffer accessor");
-    if (cfg.legitMultiPoint || cfg.legitAutoWall || cfg.legitWalls != 0 ||
-        cfg.legitWeapon != 0)
-        LogOnce(0x47471018, "[feature] legit subset partial: penetration/multi-point/weapon limits unresolved");
-    if (cfg.trigAutoWall)
-        LogOnce(0x47471019, "[feature] trigger subset partial: wall penetration unresolved");
+    if (cfg.backtrackEnabled && !gMod.backtrackWorked)
+        LogOnce(0x47471017, "[feature] backtrack: no snapshot history for the current target yet");
+    if (cfg.legitMultiPoint || cfg.legitWeapon != 0)
+        LogOnce(0x47471018, "[feature] legit subset partial: multi-point/weapon limits unresolved");
     if (cfg.tracerLocalColor != 3 || cfg.tracerEnemyColor != 0 ||
         cfg.tracerTeamColor != 4 || cfg.hitMarkerColor != 8)
-        LogOnce(0x47471026, "[feature] tracer/hit-marker visuals unresolved: no validated effect spawner");
+        LogOnce(0x47471026, "[feature] tracer/marker colors not exposed by the spawner; style index used");
 }
 
 // ---- inventory / skins ---------------------------------------------------
@@ -2518,6 +2743,12 @@ bool Features::Init() {
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
         gRT.invCls = UClass("", "InventoryController");
         if (!gRT.invCls) gRT.invCls = ClassAny("", "InventoryController");
+        gRT.pnCls = ClassAny("", "PlayerNetwork");
+        gRT.tracersCls = ClassAny("ScarletWork.Game.Effects", "BulletTracers");
+        gRT.bulletTraceCls = ClassAny("ScarletWork.Hit", "BulletTrace");
+        gRT.bulletPenCls = ClassAny("ScarletWork.Hit", "BulletPenetration");
+        gRT.hitmarkerCls = ClassAny("", "Hitmarker");
+        gRT.weaponParamsCls = ClassAny("", "WeaponParameters");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");
 
@@ -2652,7 +2883,9 @@ std::vector<FeatureStatus> Features::Statuses() {
     add("AntiAim", StateForGroup(c.antiAimEnabled, gRT.cameraCls != nullptr && gRT.transformCls != nullptr && il, true));
     add("LegitAim", StateForGroup(c.legitAimEnabled, gRT.pcCls != nullptr && gRT.cameraCls != nullptr && il, true));
     add("Triggerbot", StateForGroup(c.triggerEnabled, gRT.pcCls != nullptr && gRT.armsCls != nullptr && il, true));
-    add("Backtrack", c.backtrackEnabled ? std::string("unresolved") : std::string("idle"));
+    add("Backtrack", StateForGroup(c.backtrackEnabled, gMod.backtrackWorked && il, true));
+    add("Visuals", StateForGroup(c.tracerOn || c.hitMarkerOn,
+                                 (gMod.tracerWorked || gMod.hitMarkerWorked) && il, false));
     add("Movement", StateForGroup(AnyMovementOn(c),
                                   MovementSupported(c) && gRT.movementCls != nullptr && il, true));
     bool miscOn = AnyMiscOn(c);
