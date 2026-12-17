@@ -67,6 +67,7 @@ struct Runtime {
     void* radarMgrCls = nullptr;
     void* fogCls = nullptr;
     void* grenadeMgrCls = nullptr;
+    void* occCls = nullptr;
     void* weaponMatCls = nullptr;
     void* gameManagerCls = nullptr;
     void* gameSettingsCls = nullptr;
@@ -699,6 +700,32 @@ bool FlashBlinded() {
     return blindEnd > GameClock(mgr);
 }
 
+// Is the point visible to the local team, per the game's own spotting pass?
+// Returns true when the query is unavailable, so an unresolved build degrades
+// to "no filter" instead of silently dropping every target.
+bool SeenByLocal(const Ctx& c, const Vector3& p) {
+    if (!gRT.occCls || !c.localPlayer) return true;
+    static void* seen = nullptr;
+    if (!seen) seen = Method(gRT.occCls, "IsSeenBy", 2);
+    if (!seen) {
+        LogOnce(0x47471028, "[feature] visible-only unresolved: OccclisonController.IsSeenBy missing");
+        return true;
+    }
+    void* spotter = c.localPlayer;
+    Vector3 copy = p;
+    void* args[] = {&spotter, &copy};
+    bool ok = false;
+    bool visible = InvokeBool(seen, nullptr, args, &ok);
+    return ok ? visible : true;
+}
+
+// Per-call gates handed to PickTarget by each aim mode.
+struct Gates {
+    bool smoke = false;
+    bool flash = false;
+    bool visible = false;
+};
+
 struct Pick {
     bool found = false;
     int entIndex = -1;
@@ -708,16 +735,17 @@ struct Pick {
 };
 
 Pick PickTarget(const Ctx& c, const Config& cfg, int part, float fovPx, bool ignoreTeammates,
-                bool rageStyle, bool smokeCheck = false, bool flashCheck = false) {
+                bool rageStyle, Gates gates = Gates{}) {
     Pick best;
     if (!c.camera) return best;
-    if (flashCheck && FlashBlinded()) return best;
+    if (gates.flash && FlashBlinded()) return best;
     for (size_t i = 0; i < c.ents.size(); ++i) {
         const Ent& e = c.ents[i];
         if (e.local) continue;
         if (ignoreTeammates && e.friendly) continue;
         Vector3 p = PartPoint(e, part, rageStyle, cfg);
-        if (smokeCheck && SmokeCovers(c.camPos, p)) continue;
+        if (gates.smoke && SmokeCovers(c.camPos, p)) continue;
+        if (gates.visible && !SeenByLocal(c, p)) continue;
         Vector3 vp{0, 0, 0};
         if (!WorldToViewport(c.camera, p, vp)) continue;
         if (!std::isfinite(vp.x) || !std::isfinite(vp.y) || vp.z <= 0.01f) continue;
@@ -1073,7 +1101,8 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
         }
         Pick pick = skipAir ? Pick()
                             : PickTarget(c, cfg, part, fov, cfg.aimIgnoreTeammates, false,
-                                         cfg.legitSmokeCheck, cfg.legitFlashCheck);
+                                         Gates{cfg.legitSmokeCheck, cfg.legitFlashCheck,
+                                               cfg.legitVisibleOnly});
         if (pick.found && cfg.legitLethalOnly && pick.health >= 0.0f && pick.health > 0.5f) {
             pick.found = false;
         }
@@ -1150,7 +1179,7 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
         float fov = 18.0f;
         if (cfg.triggerMagnet) fov = 40.0f;
         Pick pick = PickTarget(c, cfg, cfg.aimPart, fov, cfg.aimIgnoreTeammates, false,
-                               cfg.trigSmoke, cfg.trigFlash);
+                               Gates{cfg.trigSmoke, cfg.trigFlash, false});
         if (pick.found && cfg.triggerMinDamageVal > 0.0f && pick.health >= 0.0f &&
             pick.health * 100.0f + 0.01f < cfg.triggerMinDamageVal) {
             pick.found = false;
@@ -1527,8 +1556,8 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
     if (cfg.backtrackEnabled)
         LogOnce(0x47471017, "[feature] backtrack unresolved: no history buffer accessor");
     if (cfg.legitMultiPoint || cfg.legitAutoWall || cfg.legitWalls != 0 ||
-        cfg.legitVisibleOnly || cfg.legitWeapon != 0)
-        LogOnce(0x47471018, "[feature] legit subset partial: penetration/multi-point/visibility limits unresolved");
+        cfg.legitWeapon != 0)
+        LogOnce(0x47471018, "[feature] legit subset partial: penetration/multi-point/weapon limits unresolved");
     if (cfg.trigAutoWall)
         LogOnce(0x47471019, "[feature] trigger subset partial: wall penetration unresolved");
     if (cfg.tracerLocalColor != 3 || cfg.tracerEnemyColor != 0 ||
@@ -2212,6 +2241,7 @@ bool Features::Init() {
         gRT.radarMgrCls = UClass("", "RadarManager");
         gRT.fogCls = UClass("UnityStandardAssets.ImageEffects", "GlobalFog");
         gRT.grenadeMgrCls = UClass("ScarletWork.Game.Grenades", "GrenadeManager");
+        gRT.occCls = UClass("", "OccclisonController");
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");

@@ -179,11 +179,19 @@ class UIContract(unittest.TestCase):
         self.assertIn('"Blocks", 3', engine)
         self.assertIn("bool SmokeCovers(const Vector3& from, const Vector3& to)", engine)
         self.assertIn("bool FlashBlinded()", engine)
-        self.assertIn("cfg.legitSmokeCheck, cfg.legitFlashCheck", engine)
-        self.assertIn("cfg.trigSmoke, cfg.trigFlash", engine)
-        self.assertIn("if (smokeCheck && SmokeCovers(c.camPos, p)) continue;", engine)
-        self.assertIn("if (flashCheck && FlashBlinded()) return best;", engine)
+        self.assertIn("Gates{cfg.legitSmokeCheck, cfg.legitFlashCheck,", engine)
+        self.assertIn("Gates{cfg.trigSmoke, cfg.trigFlash, false}", engine)
+        self.assertIn("if (gates.smoke && SmokeCovers(c.camPos, p)) continue;", engine)
+        self.assertIn("if (gates.flash && FlashBlinded()) return best;", engine)
         self.assertNotIn("smoke/flash checks unresolved", engine)
+
+    def test_visible_only_uses_the_game_spotting_query(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('UClass("", "OccclisonController")', engine)
+        self.assertIn('"IsSeenBy", 2', engine)
+        self.assertIn("bool SeenByLocal(const Ctx& c, const Vector3& p)", engine)
+        self.assertIn("cfg.legitVisibleOnly", engine)
+        self.assertIn("if (gates.visible && !SeenByLocal(c, p)) continue;", engine)
 
     def test_radar_hack_uses_the_dumped_manager_instead_of_logging_unresolved(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")

@@ -87,7 +87,10 @@ Wired through reflected targets:
   segment from the camera to the hit point, using `SmokeField.Blocks` on the
   live field owned by `GrenadeManager`; `Flash Check` holds fire while the local
   view is inside a blind window (`_blindEnd > _clock`). Both read the manager
-  lazily, cached and re-probed twice a second.
+  lazily, cached and re-probed twice a second. `Visible Only` on the legit
+  aimbot asks `OccclisonController.IsSeenBy` with the local player, i.e. the
+  game's own spotting answer, and falls back to no filter if the query is
+  missing in a future build.
 - **Streamer mode** (Settings page): while the main screen is captured — a
   ReplayKit broadcast, a recording, an AirPlay mirror, or the 750 ms window
   after a manual screenshot — the ESP canvas, menu and floating button are
@@ -100,8 +103,8 @@ Partial or unresolved (logged once, shown as partial/n/a):
 
 - Rage extras (silent aim, rapid fire, tick-base, double-tap, peek/stop
   helpers, weapon profiles, spread/history, kill delay), legit extras
-  (auto-wall, multi-point, visible-only, weapon filter), trigger extras
-  (wall penetration, lethal-only).
+  (auto-wall, multi-point, weapon filter), trigger extras (wall penetration,
+  lethal-only).
 - Backtrack (no history buffer accessor),
   weather/lightning/wet surfaces/skybox presets/per-map ambience, fog colour
   and falloff,

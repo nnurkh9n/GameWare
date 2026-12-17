@@ -93,7 +93,7 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(legitMultiPoint,     "legit.multipoint",  false) /* FILL */ \
     X(legitLethalOnly,     "legit.lethal",      false) /* FILL */ \
     X(legitAirborne,       "legit.airborne",    false) /* FILL */ \
-    X(legitVisibleOnly,    "legit.visible",     false) /* FILL */ \
+    X(legitVisibleOnly,    "legit.visible",     false) \
     X(legitSmokeCheck,     "legit.smoke",       false) \
     X(legitFlashCheck,     "legit.flash",       false) \
     /* Legit / TRIGGERBOT */ \
