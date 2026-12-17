@@ -5,7 +5,9 @@
 #include "GWFeatures.hpp"
 #include "GWIl2Cpp.hpp"
 #include "GWConfig.hpp"
+#include "GWDevice.hpp"
 #include "GWRuntime.hpp"
+#include "GWSkinCatalog.hpp"
 
 #import <Foundation/Foundation.h>
 
@@ -69,6 +71,7 @@ struct Runtime {
     void* grenadeMgrCls = nullptr;
     void* occCls = nullptr;
     void* weaponMatCls = nullptr;
+    void* invCls = nullptr;
     void* gameManagerCls = nullptr;
     void* gameSettingsCls = nullptr;
 
@@ -107,6 +110,8 @@ struct ModState {
     bool ambWorked = false;
     bool skinResolved = false;
     bool radarResolved = false;
+    bool offenseWorked = false;
+    bool unlockResolved = false;
 };
 
 ModState gMod;
@@ -2237,6 +2242,196 @@ void ApplyAmbience(const Ctx& c, const Config& cfg) {
         LogOnce(0x47471024, "[feature] per-map/preset ambience selection not exposed");
 }
 
+// ---- offense -------------------------------------------------------------
+//
+// Three engine channels, all through the runtime bridge:
+//   * mass kill / per-player hide: PlayerController declares [PunRPC] methods
+//     Suicide() and SetHidden(int,bool,string). PhotonView.RpcSecure raises the
+//     event for a view id, so raising it on a remote player's view makes that
+//     player's own client run the method against its own body.
+//   * unlock all: InventoryController._entries is the List<InventoryEntry> the
+//     grid draws. Entries are appended from a cloned template, so the cell
+//     renders with a real definition even for a skin the profile never owned.
+//   * hardware id: GWDevice.mm swaps the vendor identifier and drops the cached
+//     copies the game keeps in NSUserDefaults.
+
+void* gInt32Cls = nullptr;
+void* gBoolCls = nullptr;
+float gKillAcc = 0.0f;
+float gLaggerAcc = 0.0f;
+bool gUnlockDone = false;
+
+void* BoxValue(void* klass, const void* value, size_t size) {
+    if (!klass || !value || size == 0 || size > 8) return nullptr;
+    void* box = NewObject(klass);
+    if (!box) return nullptr;
+    std::memcpy((char*)box + 0x10, value, size);
+    return box;
+}
+
+// PUN 2 has both RPC(string, RpcTarget, object[]) and
+// RpcSecure(string, RpcTarget, bool, object[]). The four-argument form cannot
+// be confused with the Player-targeted overload, so it goes first.
+bool RaiseRpc(void* view, const char* method, int target, void** args, int argc) {
+    if (!view || !gRT.objectCls) return false;
+    void* name = NewString(method);
+    void* arr = NewArray(gRT.objectCls, (size_t)(argc > 0 ? argc : 0));
+    if (!name || !arr) return false;
+    if (argc > 0) {
+        void** elems = (void**)ArrayElements(arr);
+        if (!elems) return false;
+        for (int i = 0; i < argc; i++) elems[i] = args[i];
+    }
+    int t = target;
+    bool ok = false;
+    void* secure = MethodOf(view, "RpcSecure", 4);
+    if (secure) {
+        bool encrypt = false;
+        void* p[4] = { name, &t, &encrypt, arr };
+        InvokeRaw(secure, view, p, &ok);
+        if (ok) return true;
+    }
+    void* plain = MethodOf(view, "RPC", 3);
+    if (!plain) return false;
+    void* p3[3] = { name, &t, arr };
+    InvokeRaw(plain, view, p3, &ok);
+    return ok;
+}
+
+void ApplyMassKill(const Ctx& c, const Config& cfg) {
+    if (!cfg.killAllPlayers) { gKillAcc = 0.0f; return; }
+    if (!gRT.pcCls) return;
+    gKillAcc += gTickDt;
+    if (gKillAcc < 0.50f) return;
+    gKillAcc = 0.0f;
+
+    auto all = FindObjectsOfType(gRT.pcCls, false);
+    int raised = 0;
+    for (void* pc : all) {
+        if (!Alive(pc) || pc == c.localPc) continue;
+        void* view = CallObj0(pc, "get_Photon");
+        if (!view) continue;
+        if (RaiseRpc(view, "Suicide", 0, nullptr, 0)) raised++;
+    }
+    if (raised > 0) {
+        gMod.offenseWorked = true;
+        char buf[96];
+        snprintf(buf, sizeof(buf), "[offense] Suicide raised on %d remote views", raised);
+        LogOnce(0x47471031, buf);
+    } else {
+        LogOnce(0x47471032, "[offense] kill-all unresolved: no remote PhotonView accepted the RPC");
+    }
+}
+
+void ApplyLagger(const Ctx& c, const Config& cfg) {
+    if (!cfg.laggerOn) { gLaggerAcc = 0.0f; return; }
+    if (!gRT.pcCls) return;
+    gLaggerAcc += gTickDt;
+    if (gLaggerAcc < 0.25f) return;
+    gLaggerAcc = 0.0f;
+
+    if (!gInt32Cls) gInt32Cls = ClassAny("System", "Int32");
+    if (!gBoolCls) gBoolCls = ClassAny("System", "Boolean");
+
+    auto all = FindObjectsOfType(gRT.pcCls, false);
+    std::vector<void*> views;
+    for (void* pc : all) {
+        if (!Alive(pc) || pc == c.localPc) continue;
+        void* view = CallObj0(pc, "get_Photon");
+        if (view) views.push_back(view);
+    }
+    if (views.empty()) {
+        LogOnce(0x47471033, "[offense] lagger unresolved: no remote player views found");
+        return;
+    }
+    int pick = cfg.laggerTarget;
+    if (pick < 0) pick = 0;
+    void* view = views[(size_t)pick % views.size()];
+
+    int reason = 0;
+    bool hidden = true;
+    void* src = NewString("gw-lagger");
+    void* boxedReason = BoxValue(gInt32Cls, &reason, sizeof(reason));
+    void* boxedHidden = BoxValue(gBoolCls, &hidden, sizeof(hidden));
+    if (!boxedReason || !boxedHidden || !src) return;
+    void* args[] = { boxedReason, boxedHidden, src };
+    if (RaiseRpc(view, "SetHidden", 0, args, 3)) {
+        gMod.offenseWorked = true;
+    } else {
+        LogOnce(0x47471034, "[offense] lagger unresolved: SetHidden RPC rejected");
+    }
+}
+
+void ApplyUnlockAll(const Config& cfg) {
+    if (!cfg.unlockAllSkins || gUnlockDone) return;
+    if (!gRT.invCls) {
+        LogOnce(0x47471035, "[offense] unlock-all unresolved: InventoryController class missing");
+        return;
+    }
+    void* inv = FindObjectOfType(gRT.invCls);
+    if (!inv) return;
+    void* entries = FieldObj(inv, "_entries");
+    if (!entries) return;
+
+    void* arr = nullptr;
+    int size = 0;
+    if (!GetField<void*>(entries, "_items", arr) || !arr) return;
+    if (!GetField<int>(entries, "_size", size) || size <= 0) return;
+    void** items = (void**)ArrayElements(arr);
+    if (!items || !Alive(items[0])) return;
+
+    void* tpl = items[0];
+    void* tplItem = FieldObj(tpl, "Item");
+    if (!tplItem) return;
+    void* entryCls = KlassOf(tpl);
+    void* itemCls = KlassOf(tplItem);
+    void* add = MethodOf(entries, "Add", 1);
+    if (!entryCls || !itemCls || !add) return;
+
+    unsigned injected = 0;
+    for (unsigned i = 0; i < skins::kTileCount; i++) {
+        const char* id = skins::kTiles[i].id;
+        if (!id) continue;
+        void* entry = NewObject(entryCls);
+        void* item = NewObject(itemCls);
+        if (!entry || !item) break;
+        // Template fields up to Next/Tail keep the cell renderable; Count is
+        // forced to one so the stack does not merge into the template's pile.
+        std::memcpy((char*)entry + 0x10, (char*)tpl + 0x10, 0x40);
+        std::memcpy((char*)item + 0x10, (char*)tplItem + 0x10, 0x58);
+        void* name = NewString(id);
+        void* uid = NewString(id);
+        if (!name || !uid) break;
+        SetField(item, "Name", &name);
+        SetField(item, "uid", &uid);
+        int count = 1;
+        SetField(entry, "Count", &count);
+        SetField(entry, "Item", &item);
+        bool ok = false;
+        void* args[] = { &entry };
+        InvokeRaw(add, entries, args, &ok);
+        if (ok) injected++;
+    }
+
+    gUnlockDone = true;
+    if (injected > 0) {
+        gMod.unlockResolved = true;
+        char buf[96];
+        snprintf(buf, sizeof(buf), "[offense] unlock-all injected %u of %u tiles",
+                 injected, skins::kTileCount);
+        LogOnce(0x47471036, buf);
+    } else {
+        LogOnce(0x47471037, "[offense] unlock-all unresolved: entry template rejected");
+    }
+}
+
+void ApplyOffense(const Ctx& c, const Config& cfg) {
+    device::SetSpoof(cfg.hwidSpoof);
+    ApplyUnlockAll(cfg);
+    ApplyMassKill(c, cfg);
+    ApplyLagger(c, cfg);
+}
+
 // ---- statuses ------------------------------------------------------------
 
 bool AnyMovementOn(const Config& c) {
@@ -2326,6 +2521,8 @@ bool Features::Init() {
         gRT.grenadeMgrCls = UClass("ScarletWork.Game.Grenades", "GrenadeManager");
         gRT.occCls = UClass("", "OccclisonController");
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
+        gRT.invCls = UClass("", "InventoryController");
+        if (!gRT.invCls) gRT.invCls = ClassAny("", "InventoryController");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");
 
@@ -2348,6 +2545,7 @@ bool Features::Init() {
             gRT.screenH = Method(gRT.screenCls, "get_height", 0);
         }
         gRT.classes = true;
+        device::Install();
     }
 
     gInitialized = true;
@@ -2432,6 +2630,7 @@ void Features::Tick() {
     ApplyMovement(c, cfg);
     ApplyMisc(c, cfg);
     ApplyInventory(c, cfg);
+    ApplyOffense(c, cfg);
     ApplyAmbience(c, cfg);
 }
 
@@ -2472,6 +2671,8 @@ std::vector<FeatureStatus> Features::Statuses() {
                        c.invGraffiti || c.invKnife || c.invGloves;
     const bool invExtras = c.invStattrack || c.invStickers || c.invGraffiti || c.invGloves;
     add("Inventory", StateForGroup(invOn, gMod.skinResolved && il, invExtras));
+    add("Offense", StateForGroup(c.killAllPlayers || c.laggerOn || c.unlockAllSkins,
+                                 (gMod.offenseWorked || gMod.unlockResolved) && il, true));
     bool ambOn = AnyAmbOn(c);
     bool ambSup = SupportedAmbOn(c);
     add("Ambience", StateForGroup(ambOn, ambSup && gRT.cameraCls != nullptr && il, true));

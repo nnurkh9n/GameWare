@@ -171,6 +171,28 @@ class UIContract(unittest.TestCase):
         self.assertIn("ApplyFog(cfg);", engine)
         self.assertNotIn("fog ambience unresolved: RenderSettings fog has no setters", engine)
 
+    def test_offense_channel_uses_photon_rpc_and_is_gated(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn("bool RaiseRpc(", engine)
+        self.assertIn("RpcSecure", engine)
+        self.assertIn('"Suicide"', engine)
+        self.assertIn('"SetHidden"', engine)
+        self.assertIn("void ApplyOffense(const Ctx& c, const Config& cfg)", engine)
+        self.assertIn("ApplyOffense(c, cfg);", engine)
+        self.assertIn('GetField<int>(entries, "_size", size)', engine)
+        self.assertIn("skins::kTileCount", engine)
+        self.assertIn('add("Offense"', engine)          # reported, not claimed
+        self.assertIn('"partial"', engine)
+
+    def test_device_spoof_swizzles_vendor_identifier(self):
+        device = (ROOT / "src/GWDevice.mm").read_text(encoding="utf-8")
+        self.assertIn("@selector(identifierForVendor)", device)
+        self.assertIn("method_setImplementation", device)
+        self.assertIn("ScrubDefaults", device)
+        self.assertIn("gw.device.ident", device)
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        self.assertIn("src/GWDevice.mm", makefile)
+
     def test_movement_tuning_scales_source_fields_and_restores(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
         self.assertIn('FieldObj(mv, "_movement")', engine)

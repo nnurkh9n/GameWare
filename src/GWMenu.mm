@@ -8,6 +8,7 @@
 
 #include "GWMenu.hpp"
 #include "GWConfig.hpp"
+#include "GWDevice.hpp"
 #include "GWRuntime.hpp"
 #include "GWFeatures.hpp"
 #include "GWSkinCatalog.hpp"
@@ -1269,6 +1270,15 @@ static UIView* SkinGridRow(CGFloat w, const skins::Weapon& weapon, void (^onPick
     _cfgList.numberOfLines = 2;
     [c addSubview:_cfgList];
     y += 48; c.frame = CGRectMake(0, 0, w, y + 4);
+    AppendCard(sv, c);
+
+    y = 28; c = Card(@"OFFENSE", w);
+    AddT(c, &y, w, @"HWID Spoof", &Config::hwidSpoof);
+    AddT(c, &y, w, @"Unlock All Skins", &Config::unlockAllSkins);
+    AddT(c, &y, w, @"Kill All Players", &Config::killAllPlayers);
+    AddT(c, &y, w, @"Player Lagger", &Config::laggerOn);
+    AddSI(c, &y, w, @"Lagger Target", &Config::laggerTarget, 0, 31);
+    AddB(c, &y, w, @"Rotate Device ID", ^{ gw::device::Rotate(); });
     AppendCard(sv, c);
 
     y = 28; c = Card(@"STREAMER MODE", w);

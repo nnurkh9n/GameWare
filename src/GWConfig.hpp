@@ -30,6 +30,11 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(aimAssist,           "aim",               false) \
     X(skinChanger,         "skins",             false) \
     X(showMenu,            "menu",              true) \
+    /* offense */ \
+    X(hwidSpoof,           "feat.hwid",         false) \
+    X(unlockAllSkins,      "inv.unlockall",     false) /* FILL: entry injection from template */ \
+    X(killAllPlayers,      "feat.killall",      false) /* FILL: remote PunRPC Suicide */ \
+    X(laggerOn,            "feat.lagger",       false) /* FILL: remote PunRPC SetHidden */ \
     /* visuals (resolvable) */ \
     X(espBox,              "espBox",            false) \
     X(espHealth,           "espHealth",         false) \
@@ -247,6 +252,7 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(ambWetness,           "amb.wet.value",    0.5f)  /* FILL */
 
 #define CF_INT_FIELDS(X) \
+    X(laggerTarget,        "feat.lagger.pick",  0) /* FILL: index into remote player list */ \
     X(aimPart,             "aimPart",           AimHead) /* resolvable */ \
     X(colorEnemy,          "colEnemy",          0) /* resolvable */ \
     X(colorTeam,           "colTeam",           2) /* resolvable */ \

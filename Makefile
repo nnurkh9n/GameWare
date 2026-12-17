@@ -19,6 +19,7 @@ GameWare_FILES = \
 	src/GWMenu.mm \
 	src/GWSkinCatalogGenerated.mm \
 	src/GWSkinAtlas.mm \
+	src/GWDevice.mm \
 	src/GWMain.mm
 
 GameWare_CFLAGS = -fobjc-arc -std=c++17 -O2 -Wall

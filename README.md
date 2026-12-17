@@ -55,6 +55,17 @@ Wired through reflected targets:
 - **Triggerbot**: FOV/delay/chance/min-damage gates then fire pulses.
 - **Anti-aim**: pitch/yaw modes, offsets, spin/jitter, manual left/right,
   free-stand and avoid-backstab approximations through camera euler angles.
+- **Offense**: `HWID Spoof` swaps `-[UIDevice identifierForVendor]` (and the
+  AdSupport identifier when the framework is loaded) for a random per-install
+  UUID and drops cached fingerprint keys from `NSUserDefaults`, so the
+  `<DeviceId>` field of the auth payload changes with the install. `Unlock All
+  Skins` appends every catalog tile to `InventoryController._entries` by cloning
+  an existing entry, so the grid shows the skin even when the profile never
+  owned it. `Kill All Players` raises the `[PunRPC] Suicide` event on every
+  remote `PlayerController` view; `Player Lagger` raises `SetHidden(0,true,"gw")`
+  on the view selected by index. Both RPC paths depend on the Photon server
+  accepting an event raised against a view the sender does not own — that is
+  unverified without a device, so the module reports `partial`, never `active`.
 - **Movement/Misc**: bunnyhop convars and jump event, slow walk
   (`ChangeSpeed` / `ResetConVars`), prevent AFK (`_afkTimer`), air duck
   (`ToggleCrouch`), quick switch (`HudController.SelectBestAvailable`),
