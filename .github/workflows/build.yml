@@ -4,6 +4,9 @@ on:
   push:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   dylib:
     # arm64 hosted runners were starved for capacity ("not acquired by Runner
@@ -77,3 +80,22 @@ jobs:
           name: GameWare-dylib
           path: .theos/obj/**/GameWare.dylib
           if-no-files-found: error
+
+      # Artifact downloads need a signed-in GitHub session even on a public
+      # repo, so the same binary is committed to builds/<sha>/ where it can be
+      # fetched anonymously (raw.githubusercontent.com) and picked from the
+      # injector's file dialog without logging in.
+      - name: Publish dylib to builds/<sha>
+        if: success() && github.event_name == 'push'
+        run: |
+          set -e
+          src=$(find .theos -name "GameWare.dylib" | head -n 1)
+          test -n "$src"
+          sha=$(echo "$GITHUB_SHA" | cut -c1-7)
+          mkdir -p "builds/$sha"
+          cp "$src" "builds/$sha/GameWare.dylib"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f "builds/$sha/GameWare.dylib"
+          git commit -m "Publish dylib for $sha [skip ci]"
+          git push origin "HEAD:$GITHUB_REF"
