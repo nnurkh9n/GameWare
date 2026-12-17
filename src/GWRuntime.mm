@@ -8,8 +8,12 @@
 #include <atomic>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <fcntl.h>
 #include <mutex>
+#include <signal.h>
+#include <unistd.h>
 #include <unordered_map>
 
 namespace gw {
@@ -48,6 +52,47 @@ bool IdentityMatches() {
     return ok;
 }
 
+static const char* gCrashStagePtr = "boot";
+
+static void DocumentsPath(char* out, size_t cap, const char* name) {
+    const char* home = getenv("HOME");
+    if (!home) { out[0] = 0; return; }
+    snprintf(out, cap, "%s/Documents/%s", home, name);
+}
+
+// Append-only breadcrumb log next to the app's Documents folder. Small and
+// only touched on real log calls, so it does not run on the tick path.
+static void WriteFileLog(const char* line) {
+    char path[512];
+    DocumentsPath(path, sizeof(path), "gw.log");
+    if (!path[0]) return;
+    FILE* f = fopen(path, "a");
+    if (!f) return;
+    fprintf(f, "%s\n", line);
+    fclose(f);
+}
+
+// Fatal-signal recorder: async-signal-safe open/write only, then the signal
+// is re-raised with the default action so the normal crash report is intact.
+static void GwSignal(int sig) {
+    char path[512];
+    DocumentsPath(path, sizeof(path), "gw.crash");
+    int fd = -1;
+    if (path[0]) fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd >= 0) {
+        char b[192];
+        int n = snprintf(b, sizeof(b), "signal=%d stage=%s\n", sig,
+                         gCrashStagePtr ? gCrashStagePtr : "?");
+        if (n > 0) {
+            ssize_t wr = write(fd, b, (size_t)n);
+            (void)wr;
+        }
+        close(fd);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+
 void Log(const char* fmt, ...) {
     char buf[768];
     va_list ap;
@@ -55,6 +100,7 @@ void Log(const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     os_log(OS_LOG_DEFAULT, "[GW] %{public}s", buf);
+    WriteFileLog(buf);
 }
 
 void LogOnce(int key, const char* fmt, ...) {
@@ -69,6 +115,19 @@ void LogOnce(int key, const char* fmt, ...) {
     vsnprintf(buf, sizeof(buf), fmt, ap);
     va_end(ap);
     os_log(OS_LOG_DEFAULT, "[GW] %{public}s", buf);
+    WriteFileLog(buf);
+}
+
+void CrashStage(const char* stage) {
+    gCrashStagePtr = stage ? stage : "?";
+}
+
+void InstallCrashRecorder() {
+    signal(SIGSEGV, GwSignal);
+    signal(SIGBUS, GwSignal);
+    signal(SIGABRT, GwSignal);
+    signal(SIGILL, GwSignal);
+    signal(SIGTRAP, GwSignal);
 }
 
 namespace {

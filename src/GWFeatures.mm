@@ -2847,18 +2847,30 @@ void Features::Tick() {
     gAntiTime += gTickDt;
 
     Ctx c;
+    CrashStage("tick:ctx");
     BuildCtx(c);
 
+    CrashStage("tick:wall");
     ApplyWallAndCulling(c, cfg);
+    CrashStage("tick:radar");
     ApplyRadar(c, cfg);
+    CrashStage("tick:esp");
     BuildEsp(c, cfg);
+    CrashStage("tick:aim");
     ApplyAimAndCombat(c, cfg);
+    CrashStage("tick:antiaim");
     ApplyAntiAim(c, cfg);
+    CrashStage("tick:move");
     ApplyMovement(c, cfg);
+    CrashStage("tick:misc");
     ApplyMisc(c, cfg);
+    CrashStage("tick:inventory");
     ApplyInventory(c, cfg);
+    CrashStage("tick:offense");
     ApplyOffense(c, cfg);
+    CrashStage("tick:ambience");
     ApplyAmbience(c, cfg);
+    CrashStage("tick:idle");
 }
 
 const std::vector<EspItem>& Features::Esp() { return gEsp; }

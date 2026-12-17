@@ -24,6 +24,11 @@ void LogOnce(int key, const char* fmt, ...) __attribute__((format(printf, 2, 3))
 // changes), installed lazily the first time it is asked.
 bool ScreenCaptured();
 
+// On-device diagnostics: breadcrumbs go to Documents/gw.log and the stage the
+// process died in is written to Documents/gw.crash by a fatal-signal handler.
+void CrashStage(const char* stage);
+void InstallCrashRecorder();
+
 // UnityEngine.Object keeps its native pointer at +0x10; null means destroyed.
 inline bool Alive(void* obj) {
     return obj && *reinterpret_cast<void**>(reinterpret_cast<char*>(obj) + 0x10) != nullptr;

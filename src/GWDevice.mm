@@ -120,10 +120,7 @@ void Swap(Class cls, SEL sel, IMP replacement, IMP* store) {
 namespace gw {
 namespace device {
 
-void Install() {
-    if (gInstalled) return;
-    gInstalled = true;
-
+void InstallHooks() {
     CacheIdentity();
     ScrubDefaults();
 
@@ -137,7 +134,21 @@ void Install() {
     }
 }
 
-void SetSpoof(bool on) { gSpoof = on; }
+void Install() {
+    // Swizzling is deferred until the spoof is actually switched on: with the
+    // default config no UIDevice selector is touched at startup at all.
+    if (!gSpoof || gInstalled) return;
+    gInstalled = true;
+    InstallHooks();
+}
+
+void SetSpoof(bool on) {
+    if (on && !gInstalled) {
+        gInstalled = true;
+        InstallHooks();
+    }
+    gSpoof = on;
+}
 bool SpoofActive() { return gSpoof; }
 const char* CurrentId() { return gCachedId; }
 

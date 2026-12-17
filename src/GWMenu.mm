@@ -1478,9 +1478,11 @@ void gw::PresentMenu() {
         __block unsigned statusTick = 0;
         gCanvasTimer = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES
                                                         block:^(NSTimer* t) {
+            gw::CrashStage("menu:timer");
             ApplyStreamerState();
             [weakCanvas reloadSnapshot];
             if ((++statusTick % 8u) == 0u) [weakPanel refreshStatus];
+            gw::CrashStage("tick:idle");
         }];
 
         gWindow.hidden = NO;

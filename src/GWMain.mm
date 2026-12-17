@@ -17,7 +17,17 @@
 
 using namespace gw;
 
+static void ResetOnceForBuild() {
+    NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
+    if (![[d stringForKey:@"gw.boot.tag"] isEqualToString:@"diag1"]) {
+        [d removeObjectForKey:@"gw.state"];
+        [d setObject:@"diag1" forKey:@"gw.boot.tag"];
+        [d synchronize];
+    }
+}
+
 static void Bootstrap() {
+    CrashStage("bootstrap");
     if (getenv("GW_DISABLE")) {
         Log("[init] GW_DISABLE set, abort");
         return;
@@ -31,16 +41,21 @@ static void Bootstrap() {
         return;
     }
 
+    ResetOnceForBuild();
     LoadConfig();
+    CrashStage("bootstrap:init");
     bool features = Features::Init();
     if (features) Features::Start();
+    CrashStage("bootstrap:menu");
     PresentMenu();
+    CrashStage("bootstrap:ready");
     Log("[init] core ready: features=%d menu=runtime", (int)features);
 }
 
 __attribute__((constructor))
 static void GWEntry() {
     @autoreleasepool {
+        InstallCrashRecorder();
         Log("[init] loaded");
         // At constructor time Unity has not initialised yet; bootstrap on the
         // main queue after the engine image and bundle are ready.
