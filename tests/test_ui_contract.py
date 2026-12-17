@@ -171,6 +171,20 @@ class UIContract(unittest.TestCase):
         self.assertIn("ApplyFog(cfg);", engine)
         self.assertNotIn("fog ambience unresolved: RenderSettings fog has no setters", engine)
 
+    def test_smoke_and_flash_checks_ask_the_grenade_manager(self):
+        engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
+        self.assertIn('UClass("ScarletWork.Game.Grenades", "GrenadeManager")', engine)
+        self.assertIn('"_smokes"', engine)
+        self.assertIn('"_blindEnd"', engine)
+        self.assertIn('"Blocks", 3', engine)
+        self.assertIn("bool SmokeCovers(const Vector3& from, const Vector3& to)", engine)
+        self.assertIn("bool FlashBlinded()", engine)
+        self.assertIn("cfg.legitSmokeCheck, cfg.legitFlashCheck", engine)
+        self.assertIn("cfg.trigSmoke, cfg.trigFlash", engine)
+        self.assertIn("if (smokeCheck && SmokeCovers(c.camPos, p)) continue;", engine)
+        self.assertIn("if (flashCheck && FlashBlinded()) return best;", engine)
+        self.assertNotIn("smoke/flash checks unresolved", engine)
+
     def test_radar_hack_uses_the_dumped_manager_instead_of_logging_unresolved(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
         self.assertIn('UClass("", "RadarManager")', engine)

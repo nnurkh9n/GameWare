@@ -94,13 +94,13 @@ enum AimPart { AimHead = 0, AimChest = 1, AimNeck = 2, AimNearest = 3 };
     X(legitLethalOnly,     "legit.lethal",      false) /* FILL */ \
     X(legitAirborne,       "legit.airborne",    false) /* FILL */ \
     X(legitVisibleOnly,    "legit.visible",     false) /* FILL */ \
-    X(legitSmokeCheck,     "legit.smoke",       false) /* FILL */ \
-    X(legitFlashCheck,     "legit.flash",       false) /* FILL */ \
+    X(legitSmokeCheck,     "legit.smoke",       false) \
+    X(legitFlashCheck,     "legit.flash",       false) \
     /* Legit / TRIGGERBOT */ \
     X(triggerEnabled,      "trig.on",           false) /* FILL */ \
     X(triggerMagnet,       "trig.magnet",       false) /* FILL */ \
-    X(trigSmoke,           "trig.smoke",        false) /* FILL */ \
-    X(trigFlash,           "trig.flash",        false) /* FILL */ \
+    X(trigSmoke,           "trig.smoke",        false) \
+    X(trigFlash,           "trig.flash",        false) \
     X(trigAutoWall,        "trig.wall",         false) /* FILL */ \
     X(trigLethalOnly,      "trig.lethal",       false) /* FILL */ \
     X(trigAutoStop,        "trig.autostop",     false) /* FILL */ \

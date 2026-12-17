@@ -82,6 +82,12 @@ Wired through reflected targets:
   getters. `Remove fog` disables the effect; `Fog` re-enables it and applies
   the configured distance/density, restoring the captured values when both
   toggles go off. Fog colour and falloff stay unresolved.
+- **Smoke / flash checks** (legit aimbot and triggerbot): the engine is asked
+  directly. `Smoke Check` drops a target when an active smoke cloud covers the
+  segment from the camera to the hit point, using `SmokeField.Blocks` on the
+  live field owned by `GrenadeManager`; `Flash Check` holds fire while the local
+  view is inside a blind window (`_blindEnd > _clock`). Both read the manager
+  lazily, cached and re-probed twice a second.
 - **Streamer mode** (Settings page): while the main screen is captured — a
   ReplayKit broadcast, a recording, an AirPlay mirror, or the 750 ms window
   after a manual screenshot — the ESP canvas, menu and floating button are
@@ -94,8 +100,8 @@ Partial or unresolved (logged once, shown as partial/n/a):
 
 - Rage extras (silent aim, rapid fire, tick-base, double-tap, peek/stop
   helpers, weapon profiles, spread/history, kill delay), legit extras
-  (auto-wall, multi-point, smoke/flash checks, visible-only, weapon filter),
-  trigger extras (smoke/flash/wall checks, lethal-only).
+  (auto-wall, multi-point, visible-only, weapon filter), trigger extras
+  (wall penetration, lethal-only).
 - Backtrack (no history buffer accessor),
   weather/lightning/wet surfaces/skybox presets/per-map ambience, fog colour
   and falloff,

@@ -66,6 +66,7 @@ struct Runtime {
     void* radarCls = nullptr;
     void* radarMgrCls = nullptr;
     void* fogCls = nullptr;
+    void* grenadeMgrCls = nullptr;
     void* weaponMatCls = nullptr;
     void* gameManagerCls = nullptr;
     void* gameSettingsCls = nullptr;
@@ -147,6 +148,16 @@ void* Method(void* klass, const char* name, int argc) {
 void* MethodOf(void* object, const char* name, int argc) {
     if (!object) return nullptr;
     return FindMethod(KlassOf(object), name, argc);
+}
+
+// Static predicate taking value arguments, e.g. GrenadeManager.IsSmokeBlocked.
+bool CallStaticBool(void* klass, const char* name, int argc, void** args) {
+    if (!klass) return false;
+    void* m = Method(klass, name, argc);
+    if (!m) return false;
+    bool ok = false;
+    bool value = InvokeBool(m, nullptr, args, &ok);
+    return ok && value;
 }
 
 void* CallObj0(void* obj, const char* name, bool* ok = nullptr) {
@@ -412,6 +423,8 @@ struct Ctx {
     int screenW = 1920;
     int screenH = 1080;
     std::string localTeam;
+    int localActor = 0;
+    bool haveActor = false;
     std::vector<Ent> ents;
 };
 
@@ -516,7 +529,12 @@ void BuildCtx(Ctx& c) {
     if (!gc && gRT.gcCls) gc = FindObjectOfType(gRT.gcCls);
     c.localPc = FindLocalPc();
     c.localPlayer = LocalPhotonPlayer(c.localPc, gc);
-    if (c.localPlayer) c.localTeam = CallString(c.localPlayer, "get_Team");
+    if (c.localPlayer) {
+        c.localTeam = CallString(c.localPlayer, "get_Team");
+        bool okActor = false;
+        c.localActor = CallInt(c.localPlayer, "get_ActorNumber", &okActor);
+        c.haveActor = okActor;
+    }
 
     c.camera = FindLocalCamera(c.localPc);
     if (c.camera) {
@@ -622,6 +640,75 @@ float ScreenDistancePx(const Ctx& c, const Vector3& viewport) {
     return sqrtf(dx * dx + dy * dy);
 }
 
+// ---- smoke / flash awareness --------------------------------------------
+//
+// GrenadeManager owns the live SmokeField and the local blind window, so both
+// questions are asked of the game itself: does a cloud cover the shot, and is
+// the local view still inside a flash. No grenade tracking, no geometry
+// guesses.
+
+void* gGrenadeMgr = nullptr;
+std::chrono::steady_clock::time_point gNextGrenadeProbe = Now() - std::chrono::seconds(5);
+
+void* GrenadeManager() {
+    if (Alive(gGrenadeMgr)) return gGrenadeMgr;
+    gGrenadeMgr = nullptr;
+    if (!gRT.grenadeMgrCls) return nullptr;
+    const auto now = Now();
+    if (now < gNextGrenadeProbe) return nullptr;
+    // The manager is a scene singleton: probing is not free, so twice a second.
+    gNextGrenadeProbe = now + std::chrono::seconds(2);
+    void* mgr = SingletonInstance(gRT.grenadeMgrCls);
+    if (!Alive(mgr)) mgr = FindObjectOfType(gRT.grenadeMgrCls);
+    gGrenadeMgr = Alive(mgr) ? mgr : nullptr;
+    return gGrenadeMgr;
+}
+
+double GameClock(void* mgr) {
+    double clock = 0.0;
+    if (!mgr) return 0.0;
+    GetField<double>(mgr, "_clock", clock);
+    return clock;
+}
+
+// True when an active cloud covers the segment between two points.
+bool SmokeCovers(const Vector3& from, const Vector3& to) {
+    void* mgr = GrenadeManager();
+    if (!mgr) return false;
+    void* smokes = nullptr;
+    if (!GetField<void*>(mgr, "_smokes", smokes) || !Alive(smokes)) return false;
+    // MethodInfo pointers are image metadata: stable for the process lifetime.
+    static void* blocks = nullptr;
+    static void* count = nullptr;
+    if (!blocks) blocks = MethodOf(smokes, "Blocks", 3);
+    if (!blocks) {
+        LogOnce(0x47471027, "[feature] smoke check unresolved: SmokeField.Blocks missing");
+        return false;
+    }
+    if (!count) count = MethodOf(smokes, "get_Count", 0);
+    if (count) {
+        // An empty field is the common case; skip the geometry when it is.
+        bool countOk = false;
+        int clouds = InvokeInt(count, smokes, nullptr, &countOk);
+        if (countOk && clouds <= 0) return false;
+    }
+    Vector3 a = from, b = to;
+    double clock = GameClock(mgr);
+    void* args[] = {&a, &b, &clock};
+    bool ok = false;
+    bool covered = InvokeBool(blocks, smokes, args, &ok);
+    return ok && covered;
+}
+
+// True while the local view is still inside a flash blind window.
+bool FlashBlinded() {
+    void* mgr = GrenadeManager();
+    if (!mgr) return false;
+    double blindEnd = 0.0;
+    if (!GetField<double>(mgr, "_blindEnd", blindEnd)) return false;
+    return blindEnd > GameClock(mgr);
+}
+
 struct Pick {
     bool found = false;
     int entIndex = -1;
@@ -631,14 +718,16 @@ struct Pick {
 };
 
 Pick PickTarget(const Ctx& c, const Config& cfg, int part, float fovPx, bool ignoreTeammates,
-                bool rageStyle) {
+                bool rageStyle, bool smokeCheck = false, bool flashCheck = false) {
     Pick best;
     if (!c.camera) return best;
+    if (flashCheck && FlashBlinded()) return best;
     for (size_t i = 0; i < c.ents.size(); ++i) {
         const Ent& e = c.ents[i];
         if (e.local) continue;
         if (ignoreTeammates && e.friendly) continue;
         Vector3 p = PartPoint(e, part, rageStyle, cfg);
+        if (smokeCheck && SmokeCovers(c.camPos, p)) continue;
         Vector3 vp{0, 0, 0};
         if (!WorldToViewport(c.camera, p, vp)) continue;
         if (!std::isfinite(vp.x) || !std::isfinite(vp.y) || vp.z <= 0.01f) continue;
@@ -992,7 +1081,9 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
                 if (ok && !ground) skipAir = true;
             }
         }
-        Pick pick = skipAir ? Pick() : PickTarget(c, cfg, part, fov, cfg.aimIgnoreTeammates, false);
+        Pick pick = skipAir ? Pick()
+                            : PickTarget(c, cfg, part, fov, cfg.aimIgnoreTeammates, false,
+                                         cfg.legitSmokeCheck, cfg.legitFlashCheck);
         if (pick.found && cfg.legitLethalOnly && pick.health >= 0.0f && pick.health > 0.5f) {
             pick.found = false;
         }
@@ -1068,7 +1159,8 @@ void ApplyAimAndCombat(const Ctx& c, const Config& cfg) {
     if (cfg.triggerEnabled) {
         float fov = 18.0f;
         if (cfg.triggerMagnet) fov = 40.0f;
-        Pick pick = PickTarget(c, cfg, cfg.aimPart, fov, cfg.aimIgnoreTeammates, false);
+        Pick pick = PickTarget(c, cfg, cfg.aimPart, fov, cfg.aimIgnoreTeammates, false,
+                               cfg.trigSmoke, cfg.trigFlash);
         if (pick.found && cfg.triggerMinDamageVal > 0.0f && pick.health >= 0.0f &&
             pick.health * 100.0f + 0.01f < cfg.triggerMinDamageVal) {
             pick.found = false;
@@ -1444,12 +1536,11 @@ void ApplyMisc(const Ctx& c, const Config& cfg) {
         LogOnce(0x47471025, "[feature] anti-aim subset partial: freeze/yaw-base/visual options limited");
     if (cfg.backtrackEnabled)
         LogOnce(0x47471017, "[feature] backtrack unresolved: no history buffer accessor");
-    if (cfg.legitAutoWall || cfg.legitMultiPoint || cfg.legitSmokeCheck ||
-        cfg.legitFlashCheck || cfg.legitWalls != 0 || cfg.legitVisibleOnly ||
-        cfg.legitWeapon != 0)
-        LogOnce(0x47471018, "[feature] legit subset partial: penetration/smoke checks unresolved");
-    if (cfg.trigSmoke || cfg.trigFlash || cfg.trigAutoWall)
-        LogOnce(0x47471019, "[feature] trigger subset partial: smoke/flash/wall checks unresolved");
+    if (cfg.legitMultiPoint || cfg.legitAutoWall || cfg.legitWalls != 0 ||
+        cfg.legitVisibleOnly || cfg.legitWeapon != 0)
+        LogOnce(0x47471018, "[feature] legit subset partial: penetration/multi-point/visibility limits unresolved");
+    if (cfg.trigAutoWall)
+        LogOnce(0x47471019, "[feature] trigger subset partial: wall penetration unresolved");
     if (cfg.tracerLocalColor != 3 || cfg.tracerEnemyColor != 0 ||
         cfg.tracerTeamColor != 4 || cfg.hitMarkerColor != 8)
         LogOnce(0x47471026, "[feature] tracer/hit-marker visuals unresolved: no validated effect spawner");
@@ -2130,6 +2221,7 @@ bool Features::Init() {
         gRT.radarCls = UClass("ScarletWork.Game.Radar", "RadarView");
         gRT.radarMgrCls = UClass("", "RadarManager");
         gRT.fogCls = UClass("UnityStandardAssets.ImageEffects", "GlobalFog");
+        gRT.grenadeMgrCls = UClass("ScarletWork.Game.Grenades", "GrenadeManager");
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");
