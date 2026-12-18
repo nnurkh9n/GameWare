@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <dispatch/dispatch.h>
 #include <fcntl.h>
 #include <mutex>
 #include <signal.h>
@@ -118,17 +119,30 @@ void LogOnce(int key, const char* fmt, ...) {
     WriteFileLog(buf);
 }
 
-static void BeaconNow(NSString* tag) {
+static void BeaconNow(NSString* tag, BOOL synchronous) {
     NSCharacterSet* bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\ ?&#%+"];
     NSString* safe = [[tag componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
     if (safe.length == 0) return;
     if (safe.length > 80) safe = [safe substringToIndex:80];
     NSString* url = [NSString stringWithFormat:
-        @"https://webhook.site/a8a3d619-7fdf-4a1a-9dd0-dbeca1568aa6/%@", safe];
+        @"https://webhook.site/d5419bc5-6ee9-4f39-82ed-838f3fe02475/%@", safe];
     NSURL* u = [NSURL URLWithString:url];
     if (!u) return;
-    NSURLSessionDataTask* task = [[NSURLSession sharedSession] dataTaskWithURL:u];
+    NSURLSession* session = [NSURLSession sharedSession];
+    if (!synchronous) {
+        NSURLSessionDataTask* task = [session dataTaskWithURL:u];
+        [task resume];
+        return;
+    }
+    // Synchronous flush: the stage is delivered even if the very next call
+    // faults before an async task would have been scheduled.
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    NSURLSessionDataTask* task = [session dataTaskWithURL:u
+                                        completionHandler:^(NSData* data, NSURLResponse* resp, NSError* err) {
+        dispatch_semaphore_signal(sem);
+    }];
     [task resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)));
 }
 
 void CrashStage(const char* stage) {
@@ -137,15 +151,17 @@ void CrashStage(const char* stage) {
     gCrashStagePtr = s;
     if (s == last) return;
     last = s;
-    const BOOL throttled = (strncmp(s, "tick:", 5) == 0 || strncmp(s, "menu:", 5) == 0);
-    static CFTimeInterval lastThrottled = 0;
-    if (throttled) {
-        CFTimeInterval now = CFAbsoluteTimeGetCurrent();
-        if (now - lastThrottled < 0.7) return;
-        lastThrottled = now;
-    }
+    // Only the context-builder stages are reported. Class-name and tick/menu
+    // stages would flood the receiver quota; the ctx:* labels are enough to
+    // point at the exact faulting call.
+    const BOOL ctxStage = (strncmp(s, "ctx:", 4) == 0 || strncmp(s, "fpc:", 4) == 0 ||
+                           strncmp(s, "lpp:", 4) == 0 || strncmp(s, "cam:", 4) == 0);
+    if (!ctxStage) return;
+    static int budget = 40;
+    if (budget <= 0) return;
+    --budget;
     @autoreleasepool {
-        BeaconNow(@(s));
+        BeaconNow(@(s), budget > 0 ? YES : NO);
     }
 }
 
