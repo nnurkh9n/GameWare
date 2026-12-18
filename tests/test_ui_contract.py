@@ -195,9 +195,9 @@ class UIContract(unittest.TestCase):
 
     def test_auto_wall_asks_bullet_trace_for_the_static_path(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
-        self.assertIn('ClassAny("ScarletWork.Hit", "BulletTrace")', engine)
+        self.assertIn('UClass("ScarletWork.Hit", "BulletTrace")', engine)
         self.assertIn('"TryStaticPath", 6', engine)
-        self.assertIn('ClassAny("ScarletWork.Hit", "BulletPenetration")', engine)
+        self.assertIn('UClass("ScarletWork.Hit", "BulletPenetration")', engine)
         self.assertIn('"Power", 1', engine)
         self.assertIn("cfg.legitAutoWall && cfg.legitWalls != 2", engine)
         self.assertIn("cfg.trigAutoWall", engine)
@@ -205,7 +205,7 @@ class UIContract(unittest.TestCase):
 
     def test_tracers_and_hitmarker_call_the_engine_spawners(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
-        self.assertIn('ClassAny("ScarletWork.Game.Effects", "BulletTracers")', engine)
+        self.assertIn('UClass("ScarletWork.Game.Effects", "BulletTracers")', engine)
         self.assertIn('"Spawn", 3', engine)
         self.assertIn('"get_Hitmarker"', engine)
         self.assertIn('"Hit", 4', engine)
@@ -214,7 +214,7 @@ class UIContract(unittest.TestCase):
 
     def test_backtrack_reads_the_network_snapshot_list(self):
         engine = (ROOT / "src/GWFeatures.mm").read_text(encoding="utf-8")
-        self.assertIn('ClassAny("", "PlayerNetwork")', engine)
+        self.assertIn('UClass("", "PlayerNetwork")', engine)
         self.assertIn('"_snapshots"', engine)
         self.assertIn("bool HistoricalPoint(", engine)
         self.assertIn("void ApplyBacktrack(", engine)

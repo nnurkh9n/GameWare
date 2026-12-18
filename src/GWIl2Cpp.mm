@@ -273,9 +273,8 @@ void* Class(const char* imageName, const char* ns, const char* name) {
         }
     }
     void* klass = img ? gA.class_from_name(img, space, name) : nullptr;
-    if (klass && gA.runtime_class_init) {
-        gA.runtime_class_init(klass);
-    }
+    // No eager il2cpp_runtime_class_init: looking a class up must not run its
+    // static constructor. The runtime initialises classes lazily on first use.
     gClasses[key] = klass;
     return klass;
 }
@@ -330,7 +329,6 @@ void* ClassAny(const char* ns, const char* name) {
             result = gA.class_from_name(img, space, name);
         }
     }
-    if (result && gA.runtime_class_init) gA.runtime_class_init(result);
     gClasses[key] = result;
     return result;
 }

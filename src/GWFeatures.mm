@@ -152,6 +152,7 @@ void AddLogPalette(int palette, const char* fmt, ...) {
 }
 
 void* UClass(const char* ns, const char* name) {
+    CrashStage(name);
     return ClassAny(ns, name);
 }
 
@@ -2698,6 +2699,7 @@ std::string StateForGroup(bool enabled, bool resolved, bool partial) {
 
 bool Features::Init() {
     if (gInitialized) return true;
+    CrashStage("engine:api");
     if (!il2::Init()) {
         Log("[feature] il2cpp init failed (missing=%d)", il2::MissingCount());
         return false;
@@ -2742,13 +2744,12 @@ bool Features::Init() {
         gRT.occCls = UClass("", "OccclisonController");
         gRT.weaponMatCls = UClass("ScarletWork.Game", "WeaponMaterialManager");
         gRT.invCls = UClass("", "InventoryController");
-        if (!gRT.invCls) gRT.invCls = ClassAny("", "InventoryController");
-        gRT.pnCls = ClassAny("", "PlayerNetwork");
-        gRT.tracersCls = ClassAny("ScarletWork.Game.Effects", "BulletTracers");
-        gRT.bulletTraceCls = ClassAny("ScarletWork.Hit", "BulletTrace");
-        gRT.bulletPenCls = ClassAny("ScarletWork.Hit", "BulletPenetration");
-        gRT.hitmarkerCls = ClassAny("", "Hitmarker");
-        gRT.weaponParamsCls = ClassAny("", "WeaponParameters");
+        gRT.pnCls = UClass("", "PlayerNetwork");
+        gRT.tracersCls = UClass("ScarletWork.Game.Effects", "BulletTracers");
+        gRT.bulletTraceCls = UClass("ScarletWork.Hit", "BulletTrace");
+        gRT.bulletPenCls = UClass("ScarletWork.Hit", "BulletPenetration");
+        gRT.hitmarkerCls = UClass("", "Hitmarker");
+        gRT.weaponParamsCls = UClass("", "WeaponParameters");
         gRT.gameManagerCls = UClass("", "GameManager");
         gRT.gameSettingsCls = UClass("", "GameSettings");
 
