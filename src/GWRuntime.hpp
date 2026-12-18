@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 namespace gw {
@@ -28,6 +29,7 @@ bool ScreenCaptured();
 // process died in is written to Documents/gw.crash by a fatal-signal handler.
 void CrashStage(const char* stage);
 void InstallCrashRecorder();
+bool CopyLastCrash(char* out, size_t cap);
 
 // UnityEngine.Object keeps its native pointer at +0x10; null means destroyed.
 inline bool Alive(void* obj) {

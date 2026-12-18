@@ -363,11 +363,11 @@ static NSArray<NSString*>* Opts(int n, ...) {
     v.transform = tf;
     Log("[layout] overlay host=%.0fx%.0f target=%.0fx%.0f rotated=%d",
         sb.size.width, sb.size.height, target.width, target.height, hostPortrait ? 1 : 0);
-    ApplyUiSettings();
+    // Never re-enter UIKit layout from inside a layout pass.
+    dispatch_async(dispatch_get_main_queue(), ^{ ApplyUiSettings(); });
 }
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
-    [self syncOrientation];
     UIWindowScene* scene = self.view.window.windowScene;
     if (!scene) return;
     CGSize size = self.view.bounds.size;
@@ -1445,6 +1445,7 @@ static void ApplyUiSettings() {
 
 void gw::PresentMenu() {
     dispatch_async(dispatch_get_main_queue(), ^{
+        @try {
         if (gWindow) return;
         UIWindowScene* scene = nil;
         for (UIScene* s in UIApplication.sharedApplication.connectedScenes)
@@ -1504,6 +1505,20 @@ void gw::PresentMenu() {
             weakPanel.hidden = !weakPanel.hidden;
         };
         [root addSubview:fab];
+        {
+            char crash[192];
+            if (gw::CopyLastCrash(crash, sizeof(crash))) {
+                UILabel* banner = MakeLabel(@(crash), 11, [UIColor yellowColor], UIFontWeightBold);
+                banner.tag = 96;
+                banner.numberOfLines = 0;
+                banner.backgroundColor = [UIColor colorWithRed:0.30 green:0.03 blue:0.03 alpha:0.88];
+                banner.textAlignment = NSTextAlignmentCenter;
+                banner.userInteractionEnabled = NO;
+                banner.frame = CGRectMake(8, 4, MAX(120.0, root.bounds.size.width - 16), 34);
+                banner.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+                [root addSubview:banner];
+            }
+        }
         ApplyUiSettings();
         RefreshFeatureSnapshots();
         [panel refreshStatus];
@@ -1526,6 +1541,10 @@ void gw::PresentMenu() {
 
         gWindow.hidden = NO;
         Log("[menu] presented");
+        } @catch (NSException* e) {
+            gw::CrashStage("menu:exception");
+            Log("[menu] exception: %s", e.reason.UTF8String ?: e.name.UTF8String ?: "?");
+        }
     });
 }
 

@@ -130,6 +130,23 @@ void InstallCrashRecorder() {
     signal(SIGTRAP, GwSignal);
 }
 
+bool CopyLastCrash(char* out, size_t cap) {
+    if (!out || cap == 0) return false;
+    out[0] = 0;
+    char path[512];
+    DocumentsPath(path, sizeof(path), "gw.crash");
+    if (!path[0]) return false;
+    FILE* f = fopen(path, "r");
+    if (!f) return false;
+    size_t n = fread(out, 1, cap - 1, f);
+    fclose(f);
+    out[n] = 0;
+    for (size_t i = 0; i < n; ++i) {
+        if (out[i] == '\n' || out[i] == '\r') out[i] = ' ';
+    }
+    return n > 0;
+}
+
 namespace {
 
 // A screenshot is a single frame, so the reveal has to outlive the capture
