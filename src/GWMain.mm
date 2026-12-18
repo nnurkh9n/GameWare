@@ -19,9 +19,9 @@ using namespace gw;
 
 static void ResetOnceForBuild() {
     NSUserDefaults* d = [NSUserDefaults standardUserDefaults];
-    if (![[d stringForKey:@"gw.boot.tag"] isEqualToString:@"diag2"]) {
+    if (![[d stringForKey:@"gw.boot.tag"] isEqualToString:@"diag3"]) {
         [d removeObjectForKey:@"gw.state"];
-        [d setObject:@"diag2" forKey:@"gw.boot.tag"];
+        [d setObject:@"diag3" forKey:@"gw.boot.tag"];
         [d synchronize];
     }
 }
@@ -43,21 +43,29 @@ static void Bootstrap() {
 
     ResetOnceForBuild();
     LoadConfig();
-    CrashStage("bootstrap:init");
-    bool features = Features::Init();
-    if (features) {
-        // Unity finishes loading the first scene well after the bundle is
-        // constructed; give it a few seconds before the reflection tick starts
-        // touching live objects.
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
-                       dispatch_get_main_queue(), ^{
-            if (features) Features::Start();
-        });
-    }
     CrashStage("bootstrap:menu");
     PresentMenu();
     CrashStage("bootstrap:ready");
-    Log("[init] core ready: features=%d menu=runtime", (int)features);
+    Log("[init] menu ready, engine init deferred");
+
+    // The reflection engine touches IL2CPP; start it only once the game has
+    // finished loading its first scene, so a startup crash cannot come from
+    // the bridge or the tick.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(6.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        @try {
+            CrashStage("engine:init");
+            bool features = Features::Init();
+            if (features) {
+                CrashStage("engine:start");
+                Features::Start();
+            }
+            CrashStage("bootstrap:ready");
+            Log("[init] core ready: features=%d menu=runtime", (int)features);
+        } @catch (NSException* e) {
+            Log("[init] engine exception: %s", e.reason.UTF8String ?: "?");
+        }
+    });
 }
 
 __attribute__((constructor))

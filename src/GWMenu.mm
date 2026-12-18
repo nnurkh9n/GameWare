@@ -1446,6 +1446,7 @@ static void ApplyUiSettings() {
 void gw::PresentMenu() {
     dispatch_async(dispatch_get_main_queue(), ^{
         @try {
+        gw::CrashStage("menu:present");
         if (gWindow) return;
         UIWindowScene* scene = nil;
         for (UIScene* s in UIApplication.sharedApplication.connectedScenes)
@@ -1531,12 +1532,16 @@ void gw::PresentMenu() {
         [vc syncOrientation];
         gCanvasTimer = [NSTimer scheduledTimerWithTimeInterval:0.06 repeats:YES
                                                         block:^(NSTimer* t) {
-            gw::CrashStage("menu:timer");
-            [weakVC syncOrientation];
-            ApplyStreamerState();
-            [weakCanvas reloadSnapshot];
-            if ((++statusTick % 8u) == 0u) [weakPanel refreshStatus];
-            gw::CrashStage("tick:idle");
+            @try {
+                gw::CrashStage("menu:timer");
+                [weakVC syncOrientation];
+                ApplyStreamerState();
+                [weakCanvas reloadSnapshot];
+                if ((++statusTick % 8u) == 0u) [weakPanel refreshStatus];
+                gw::CrashStage("tick:idle");
+            } @catch (NSException* e) {
+                Log("[menu] timer exception: %s", e.reason.UTF8String ?: e.name.UTF8String ?: "?");
+            }
         }];
 
         gWindow.hidden = NO;
