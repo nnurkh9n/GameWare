@@ -435,9 +435,11 @@ struct Ctx {
 };
 
 void* FindLocalPc() {
+    CrashStage("fpc:singleton");
     void* gc = gRT.gcCls ? SingletonInstance(gRT.gcCls) : nullptr;
     if (!gc && gRT.gcCls) gc = FindObjectOfType(gRT.gcCls);
     if (gc) {
+        CrashStage("fpc:getter");
         void* m = MethodOf(gc, "get_PlayerController", 0);
         if (m) {
             bool ok = false;
@@ -446,10 +448,13 @@ void* FindLocalPc() {
         }
     }
     if (gRT.pcCls) {
+        CrashStage("fpc:find");
         auto all = FindObjectsOfType(gRT.pcCls, false);
         for (void* pc : all) {
+            CrashStage("fpc:loop");
             if (!Alive(pc)) continue;
             void* pl = CallObj0(pc, "get_Player");
+            CrashStage("fpc:isLocal");
             bool local = PhotonPlayerIsLocal(pl);
             if (local) return pc;
             void* view = CallObj0(pc, "get_Photon");
@@ -465,6 +470,7 @@ void* FindLocalPc() {
 
 void* FindLocalCamera(void* localPc) {
     if (localPc) {
+        CrashStage("cam:fps");
         void* cam = FieldObj(localPc, "_fpsCamera");
         if (!Alive(cam)) cam = CallObj0(localPc, "get_FpsCamera");
         if (Alive(cam)) return cam;
@@ -473,11 +479,13 @@ void* FindLocalCamera(void* localPc) {
         if (Alive(cam)) return cam;
     }
     if (gRT.cameraCls && gRT.getMainCamera) {
+        CrashStage("cam:main");
         bool ok = false;
         void* cam = InvokeObj(gRT.getMainCamera, nullptr, nullptr, &ok);
         if (ok && Alive(cam)) return cam;
     }
     if (gRT.cameraCls) {
+        CrashStage("cam:find");
         void* cam = FindObjectOfType(gRT.cameraCls);
         if (Alive(cam)) return cam;
     }
@@ -487,6 +495,7 @@ void* FindLocalCamera(void* localPc) {
 void* LocalPhotonPlayer(void* localPc, void* gc) {
     void* pl = nullptr;
     if (gRT.photonNetCls) {
+        CrashStage("lpp:net");
         void* m = Method(gRT.photonNetCls, "get_LocalPlayer", 0);
         if (m) {
             bool ok = false;
@@ -494,8 +503,8 @@ void* LocalPhotonPlayer(void* localPc, void* gc) {
             if (ok && p) pl = p;
         }
     }
-    if (!pl && gc) pl = CallObj0(gc, "get_Player");
-    if (!pl && localPc) pl = CallObj0(localPc, "get_Player");
+    if (!pl && gc) { CrashStage("lpp:gc"); pl = CallObj0(gc, "get_Player"); }
+    if (!pl && localPc) { CrashStage("lpp:pc"); pl = CallObj0(localPc, "get_Player"); }
     return pl;
 }
 
@@ -528,12 +537,16 @@ Vector3 HeadPosFor(void* pc, const Vector3& feet, float headHeight, float bias) 
 
 void BuildCtx(Ctx& c) {
     Config& cfg = Cfg();
+    CrashStage("ctx:screen");
     c.screenW = StaticScreenWidth();
     c.screenH = StaticScreenHeight();
 
+    CrashStage("ctx:gc");
     void* gc = gRT.gcCls ? SingletonInstance(gRT.gcCls) : nullptr;
     if (!gc && gRT.gcCls) gc = FindObjectOfType(gRT.gcCls);
+    CrashStage("ctx:localpc");
     c.localPc = FindLocalPc();
+    CrashStage("ctx:player");
     c.localPlayer = LocalPhotonPlayer(c.localPc, gc);
     if (c.localPlayer) {
         c.localTeam = CallString(c.localPlayer, "get_Team");
@@ -542,12 +555,15 @@ void BuildCtx(Ctx& c) {
         c.haveActor = okActor;
     }
 
+    CrashStage("ctx:camera");
     c.camera = FindLocalCamera(c.localPc);
     if (c.camera) {
+        CrashStage("ctx:camtransform");
         bool ok = false;
         c.camT = gRT.getTransform ? InvokeObj(gRT.getTransform, c.camera, nullptr, &ok) : nullptr;
         if (!Alive(c.camT)) c.camT = CallObj0(c.camera, "get_transform");
         if (Alive(c.camT)) {
+            CrashStage("ctx:campos");
             GetTransformPos(c.camT, c.camPos);
             c.haveEuler = GetTransformEuler(c.camT, c.camEuler);
         }
@@ -555,10 +571,12 @@ void BuildCtx(Ctx& c) {
     if (!c.camT) c.haveEuler = false;
 
     if (!gRT.pcCls) return;
+    CrashStage("ctx:pcs");
     auto pcs = FindObjectsOfType(gRT.pcCls, false);
     float headHeight = ClampF(cfg.headHeight, 0.5f, 3.0f);
     float bias = ClampF(cfg.aimHeadBias, -1.0f, 1.0f);
     for (void* pc : pcs) {
+        CrashStage("ctx:loop:a");
         if (!Alive(pc)) continue;
         bool isLocal = (pc == c.localPc);
         if (!isLocal) {
@@ -573,6 +591,7 @@ void BuildCtx(Ctx& c) {
                 }
             }
         }
+        CrashStage("ctx:loop:b");
         bool dead = FieldBool(pc, "_isDeath", false);
         bool okDeath = false;
         bool callDead = CallBoolM(pc, "get_IsDeath", &okDeath);
@@ -581,14 +600,17 @@ void BuildCtx(Ctx& c) {
         Ent e;
         e.pc = pc;
         e.local = isLocal;
+        CrashStage("ctx:loop:c");
         void* t = gRT.getTransform ? InvokeObj(gRT.getTransform, pc, nullptr, nullptr) : nullptr;
         if (!Alive(t)) t = CallObj0(pc, "get_transform");
         if (!Alive(t)) continue;
         if (!GetTransformPos(t, e.feet)) continue;
+        CrashStage("ctx:loop:d");
         e.head = HeadPosFor(pc, e.feet, headHeight, bias);
         float chestY = e.feet.y + (e.head.y - e.feet.y) * 0.70f;
         e.chest = Vector3{e.feet.x, chestY, e.feet.z};
 
+        CrashStage("ctx:loop:e");
         bool hok = false;
         e.health = ReadHealth(pc, hok);
         void* pl = CallObj0(pc, "get_Player");
@@ -607,6 +629,7 @@ void BuildCtx(Ctx& c) {
             continue;
         }
         c.ents.push_back(std::move(e));
+        CrashStage("ctx:loop:f");
     }
 }
 
