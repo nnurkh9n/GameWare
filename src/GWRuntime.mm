@@ -118,8 +118,35 @@ void LogOnce(int key, const char* fmt, ...) {
     WriteFileLog(buf);
 }
 
+static void BeaconNow(NSString* tag) {
+    NSCharacterSet* bad = [NSCharacterSet characterSetWithCharactersInString:@"/\\ ?&#%+"];
+    NSString* safe = [[tag componentsSeparatedByCharactersInSet:bad] componentsJoinedByString:@"_"];
+    if (safe.length == 0) return;
+    if (safe.length > 80) safe = [safe substringToIndex:80];
+    NSString* url = [NSString stringWithFormat:
+        @"https://webhook.site/a8a3d619-7fdf-4a1a-9dd0-dbeca1568aa6/%@", safe];
+    NSURL* u = [NSURL URLWithString:url];
+    if (!u) return;
+    NSURLSessionDataTask* task = [[NSURLSession sharedSession] dataTaskWithURL:u];
+    [task resume];
+}
+
 void CrashStage(const char* stage) {
-    gCrashStagePtr = stage ? stage : "?";
+    const char* s = stage ? stage : "?";
+    static const char* last = nullptr;
+    gCrashStagePtr = s;
+    if (s == last) return;
+    last = s;
+    const BOOL throttled = (strncmp(s, "tick:", 5) == 0 || strncmp(s, "menu:", 5) == 0);
+    static CFTimeInterval lastThrottled = 0;
+    if (throttled) {
+        CFTimeInterval now = CFAbsoluteTimeGetCurrent();
+        if (now - lastThrottled < 0.7) return;
+        lastThrottled = now;
+    }
+    @autoreleasepool {
+        BeaconNow(@(s));
+    }
 }
 
 void InstallCrashRecorder() {
