@@ -75,7 +75,14 @@ static void WriteFileLog(const char* line) {
 
 // Fatal-signal recorder: async-signal-safe open/write only, then the signal
 // is re-raised with the default action so the normal crash report is intact.
+sigjmp_buf gFaultJmp;
+volatile sig_atomic_t gFaultArmed = 0;
+
 static void GwSignal(int sig) {
+    if (gFaultArmed) {
+        gFaultArmed = 0;
+        siglongjmp(gFaultJmp, 1);
+    }
     char path[512];
     DocumentsPath(path, sizeof(path), "gw.crash");
     int fd = -1;

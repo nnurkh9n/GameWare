@@ -2871,8 +2871,23 @@ void Features::Tick() {
     gAntiTime += gTickDt;
 
     Ctx c;
+    static bool ctxFaulted = false;
+    if (ctxFaulted) return;
     CrashStage("tick:ctx");
-    BuildCtx(c);
+    if (sigsetjmp(gFaultJmp, 1) == 0) {
+        gFaultArmed = 1;
+        BuildCtx(c);
+        gFaultArmed = 0;
+    } else {
+        // The faulting call was already reported synchronously by the last
+        // ctx:* stage marker. Stop touching live objects for this launch so
+        // the app stays up with the menu usable.
+        gFaultArmed = 0;
+        ctxFaulted = true;
+        Log("[guard] BuildCtx fault recovered, stage=%s", gCrashStagePtr ? gCrashStagePtr : "?");
+        CrashStage("ctx:recovered");
+        return;
+    }
 
     CrashStage("tick:wall");
     ApplyWallAndCulling(c, cfg);

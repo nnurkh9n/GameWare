@@ -31,6 +31,13 @@ void CrashStage(const char* stage);
 void InstallCrashRecorder();
 bool CopyLastCrash(char* out, size_t cap);
 
+// Recoverable fault guard: while armed, a SIGSEGV/SIGBUS inside the guarded
+// block longjmps back to the sigsetjmp site instead of terminating the app.
+#include <setjmp.h>
+#include <signal.h>
+extern sigjmp_buf gFaultJmp;
+extern volatile sig_atomic_t gFaultArmed;
+
 // UnityEngine.Object keeps its native pointer at +0x10; null means destroyed.
 inline bool Alive(void* obj) {
     return obj && *reinterpret_cast<void**>(reinterpret_cast<char*>(obj) + 0x10) != nullptr;
