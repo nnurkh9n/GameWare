@@ -8,6 +8,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <setjmp.h>
+#include <signal.h>
 
 namespace gw {
 
@@ -33,8 +35,6 @@ bool CopyLastCrash(char* out, size_t cap);
 
 // Recoverable fault guard: while armed, a SIGSEGV/SIGBUS inside the guarded
 // block longjmps back to the sigsetjmp site instead of terminating the app.
-#include <setjmp.h>
-#include <signal.h>
 extern sigjmp_buf gFaultJmp;
 extern volatile sig_atomic_t gFaultArmed;
 

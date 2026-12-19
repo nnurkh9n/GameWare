@@ -1,3 +1,6 @@
+#include <setjmp.h>
+#include <signal.h>
+
 #include "GWRuntime.hpp"
 #include "GWTarget.hpp"
 
