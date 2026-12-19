@@ -2884,7 +2884,7 @@ void Features::Tick() {
         // the app stays up with the menu usable.
         gFaultArmed = 0;
         ctxFaulted = true;
-        Log("[guard] BuildCtx fault recovered, stage=%s", gCrashStagePtr ? gCrashStagePtr : "?");
+        Log("%s", "[guard] BuildCtx fault recovered, engine idle for this launch");
         CrashStage("ctx:recovered");
         return;
     }
